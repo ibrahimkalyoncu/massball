@@ -1,0 +1,263 @@
+import type { World } from '../core/World';
+import { Kind } from '../entities/Entity';
+import type { Player } from '../entities/Player';
+import { findCutterTarget } from '../systems/CombatSystem';
+
+const BOT_NAMES = [
+  'Nova', 'Quark', 'Pulsar', 'Nebula', 'Comet', 'Orbit', 'Vortex', 'Ion',
+  'Halo', 'Zenith', 'Flux', 'Echo', 'Drift', 'Ember', 'Prism', 'Lumen',
+  'Rift', 'Astra', 'Photon', 'Tidal', 'Aurora', 'Cosmo', 'Gravia', 'Meteor',
+];
+
+interface Personality {
+  /** Likes to chase players and use the mass cutter. */
+  aggression: number;
+  /** Flees earlier and harder. */
+  caution: number;
+  /** Lower skill = slower reactions and noisier aim. */
+  skill: number;
+}
+
+/** One bot: it keeps its name and personality across respawns. */
+export class BotBrain {
+  readonly name: string;
+  readonly personality: Personality;
+  playerId = -1;
+  respawnIn = 0;
+  private thinkTimer = 0;
+  private wanderAngle: number;
+  private moveX = 0;
+  private moveY = 0;
+  private boost = false;
+
+  constructor(name: string, personality: Personality, wanderAngle: number) {
+    this.name = name;
+    this.personality = personality;
+    this.wanderAngle = wanderAngle;
+  }
+
+  /** Writes the bot's command for the next tick; re-plans a few times per second. */
+  update(world: World, p: Player, dt: number): void {
+    this.thinkTimer -= dt;
+    if (this.thinkTimer <= 0) {
+      const base = world.config.bots.thinkInterval;
+      this.thinkTimer = base * (1.6 - this.personality.skill) * world.rng.range(0.8, 1.2);
+      this.think(world, p);
+    }
+    p.command.moveX = this.moveX;
+    p.command.moveY = this.moveY;
+    p.command.boost = this.boost && p.mass > world.config.mass.min + 2;
+  }
+
+  private think(world: World, p: Player): void {
+    const cfg = world.config;
+    const rng = world.rng;
+    const ratio = cfg.absorption.ratio;
+    const pers = this.personality;
+    const sight = Math.max(650, cfg.camera.baseHalfHeight * Math.pow(p.mass / cfg.mass.initial, cfg.camera.massExponent) * 1.8);
+
+    // --- Threats and prey among the players.
+    let fleeX = 0;
+    let fleeY = 0;
+    let danger = 0;
+    let threatEdge = Infinity;
+    let threatDirX = 0;
+    let threatDirY = 0;
+    const threats: Player[] = [];
+    let prey: Player | null = null;
+    let preyScore = 0;
+
+    for (const o of world.players) {
+      if (o === p) continue;
+      const dx = o.x - p.x;
+      const dy = o.y - p.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (d > sight + o.gravityRange) continue;
+      if (o.mass >= p.mass * ratio) {
+        const reach = o.gravityRange * (0.75 + 0.35 * pers.caution) + o.radius + 60;
+        threats.push(o);
+        if (d < reach) {
+          let w = 1 - d / reach;
+          w = w * w * (1 + pers.caution) * Math.pow(Math.min(20, o.mass / p.mass), 0.3);
+          fleeX -= (dx / d) * w;
+          fleeY -= (dy / d) * w;
+          if (w > danger) danger = w;
+          const edge = d - o.radius - p.radius;
+          if (edge < threatEdge) {
+            threatEdge = edge;
+            threatDirX = dx / d;
+            threatDirY = dy / d;
+          }
+        }
+      } else if (p.mass >= o.mass * ratio && !o.absorbProtected && d < sight) {
+        const score = (o.mass / (d + 150)) * (0.4 + pers.aggression);
+        if (score > preyScore) {
+          preyScore = score;
+          prey = o;
+        }
+      }
+    }
+
+    // --- Food and power-ups.
+    let foodX = 0;
+    let foodY = 0;
+    let foodScore = 0;
+    const foodRadius = Math.min(sight * 0.7, 750);
+    const ids = scratch;
+    const count = world.hash.query(p.x, p.y, foodRadius, ids);
+    const step = count > 400 ? Math.ceil(count / 400) : 1;
+    for (let k = 0; k < count; k += step) {
+      const e = world.entities[ids[k]];
+      if (!e || e.kind === Kind.Player) continue;
+      if (e.ownerId === p.id && e.ownerImmune > 0) continue;
+      let value: number;
+      if (e.kind === Kind.PowerUp) {
+        if (p.magnets >= cfg.magnet.maxInventory) continue;
+        value = 40 + p.mass * 0.05;
+      } else {
+        if (p.mass < e.mass * ratio) continue;
+        value = Math.pow(e.mass, 0.85);
+      }
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > foodRadius) continue;
+      if (isNearThreat(e.x, e.y, threats, pers.caution)) continue;
+      const score = value / (d + 40);
+      if (score > foodScore) {
+        foodScore = score;
+        foodX = e.x;
+        foodY = e.y;
+      }
+    }
+
+    // --- Decide.
+    let dirX = 0;
+    let dirY = 0;
+    let boost = false;
+    const ready = (cd: number): boolean => cd <= 0 && rng.next() < 0.35 + pers.skill * 0.6;
+
+    if (danger > 0.12) {
+      dirX = fleeX;
+      dirY = fleeY;
+      const pull = p.gx * threatDirX + p.gy * threatDirY;
+      const trapped = pull > p.thrustAccel * 0.6;
+      boost = (danger > 0.45 || trapped) && p.mass > cfg.mass.min + 12;
+      if (threatEdge < 60 + 60 * pers.caution && ready(p.repulseCooldown)) p.command.repulse = true;
+      if (trapped && p.mass <= cfg.mass.min + 12 && ready(p.cutterCooldown)) p.command.cutter = true;
+    } else if (prey && preyScore * 1.2 > foodScore) {
+      const lead = 0.25 + 0.25 * pers.skill;
+      const tx = prey.x + prey.vx * lead;
+      const ty = prey.y + prey.vy * lead;
+      dirX = tx - p.x;
+      dirY = ty - p.y;
+      const d = Math.sqrt(dirX * dirX + dirY * dirY);
+      const away = (prey.vx * dirX + prey.vy * dirY) / (d || 1);
+      boost = d < 420 && p.mass > 250 + 200 * (1 - pers.aggression) && away > 60 && rng.next() < pers.aggression;
+      if (p.magnets > 0 && p.magnetTimer <= 0 && d < p.gravityRange * 1.1 && rng.next() < 0.5) {
+        p.command.magnet = true;
+      }
+    } else if (foodScore > 0) {
+      dirX = foodX - p.x;
+      dirY = foodY - p.y;
+      if (p.magnets > 1 && p.magnetTimer <= 0 && foodScore > 0.25 && rng.next() < 0.1) p.command.magnet = true;
+    } else {
+      this.wanderAngle += rng.range(-0.6, 0.6);
+      dirX = Math.cos(this.wanderAngle);
+      dirY = Math.sin(this.wanderAngle);
+    }
+
+    // Opportunistic mass cutter on a bigger player in range.
+    if (p.cutterCooldown <= 0 && rng.next() < 0.25 + 0.6 * pers.aggression) {
+      const target = findCutterTarget(world, p);
+      if (target && (target.mass < p.mass * ratio || danger < 0.3 || rng.next() < 0.5)) p.command.cutter = true;
+    }
+
+    // Keep away from the walls.
+    const margin = 300;
+    const w = cfg.world.width;
+    const h = cfg.world.height;
+    const len0 = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+    dirX /= len0;
+    dirY /= len0;
+    if (p.x < margin) dirX += (margin - p.x) / margin;
+    if (p.x > w - margin) dirX -= (p.x - (w - margin)) / margin;
+    if (p.y < margin) dirY += (margin - p.y) / margin;
+    if (p.y > h - margin) dirY -= (p.y - (h - margin)) / margin;
+
+    // Steer against the sideways pull of all gravity sources together.
+    const thrust = Math.max(1, p.thrustAccel);
+    dirX -= (p.gx / thrust) * 0.5;
+    dirY -= (p.gy / thrust) * 0.5;
+
+    // Aim noise.
+    const noise = (1 - pers.skill) * 0.5;
+    const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+    const angle = Math.atan2(dirY, dirX) + rng.range(-noise, noise);
+    this.moveX = Math.cos(angle) * Math.min(1, len * 4);
+    this.moveY = Math.sin(angle) * Math.min(1, len * 4);
+    this.boost = boost;
+  }
+}
+
+const scratch: number[] = [];
+
+function isNearThreat(x: number, y: number, threats: Player[], caution: number): boolean {
+  for (const t of threats) {
+    const dx = t.x - x;
+    const dy = t.y - y;
+    const r = t.gravityRange * (0.45 + 0.3 * caution) + t.radius;
+    if (dx * dx + dy * dy < r * r) return true;
+  }
+  return false;
+}
+
+/** Creates the bots, runs them every frame and respawns them after they die. */
+export class BotManager {
+  readonly brains: BotBrain[] = [];
+  private readonly world: World;
+
+  constructor(world: World) {
+    this.world = world;
+    world.killListeners.push((victim) => {
+      if (!victim.isBot) return;
+      const brain = this.brains.find((b) => b.playerId === victim.id);
+      if (!brain) return;
+      brain.playerId = -1;
+      brain.respawnIn = world.rng.range(world.config.bots.respawnDelayMin, world.config.bots.respawnDelayMax);
+    });
+  }
+
+  spawnBots(count: number): void {
+    const rng = this.world.rng;
+    for (let i = 0; i < count; i++) {
+      const name = BOT_NAMES[i % BOT_NAMES.length] + (i >= BOT_NAMES.length ? ` ${Math.floor(i / BOT_NAMES.length) + 1}` : '');
+      const brain = new BotBrain(
+        name,
+        { aggression: rng.range(0.2, 0.95), caution: rng.range(0.2, 0.9), skill: rng.range(0.35, 0.95) },
+        rng.angle(),
+      );
+      this.brains.push(brain);
+      brain.playerId = this.world.spawnPlayer(name, true).id;
+    }
+  }
+
+  /** Call once per simulation tick, before world.step(). */
+  update(dt: number): void {
+    const world = this.world;
+    for (const brain of this.brains) {
+      if (brain.playerId < 0) {
+        brain.respawnIn -= dt;
+        if (brain.respawnIn <= 0) brain.playerId = world.spawnPlayer(brain.name, true).id;
+        continue;
+      }
+      const p = world.getPlayer(brain.playerId);
+      if (!p) {
+        brain.playerId = -1;
+        brain.respawnIn = world.config.bots.respawnDelayMin;
+        continue;
+      }
+      brain.update(world, p, dt);
+    }
+  }
+}

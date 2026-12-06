@@ -1,0 +1,380 @@
+/**
+ * All gameplay and balance values live here.
+ *
+ * Every number is an initial, experimental value. Change them freely.
+ * The simulation reads the config from `world.config`, so tests and the
+ * benchmark can run with their own copies (see `createConfig`).
+ */
+
+export interface NeutralTypeConfig {
+  /** Mass of one object of this type. */
+  mass: number;
+  /** Number of objects of this type the spawner keeps in the arena. */
+  count: number;
+  /** How many objects of this type come back per second while below `count`. */
+  respawnPerSecond: number;
+  /** Flat color. */
+  color: number;
+}
+
+export interface GameConfig {
+  world: {
+    width: number;
+    height: number;
+    /** Acceleration (units/s² per unit of penetration) that pushes bodies back inside the arena. */
+    wallStiffness: number;
+    seed: number;
+  };
+  simulation: {
+    /** Fixed simulation rate in Hz. */
+    tickRate: number;
+    /** Maximum simulation steps in one rendered frame (prevents a spiral of death). */
+    maxStepsPerFrame: number;
+    /** Spatial hash cell size in world units. */
+    cellSize: number;
+  };
+  mass: {
+    initial: number;
+    min: number;
+  };
+  body: {
+    /** Radius of a player with mass `mass.initial` and compression level 0. */
+    playerBaseRadius: number;
+    /** Neutral radius = neutralMinRadius + neutralRadiusScale * sqrt(mass). */
+    neutralMinRadius: number;
+    neutralRadiusScale: number;
+    powerUpRadius: number;
+  };
+  gravity: {
+    /** Gravitational constant (exaggerated, game units). */
+    G: number;
+    /** F = G * (m1 * m2)^exponent / (d² + softening²). */
+    exponent: number;
+    /** Base softening length in world units. */
+    softening: number;
+    /** The source radius is added (in quadrature) to the softening length. */
+    softeningRadiusFactor: number;
+    /** Interaction range at reference mass. */
+    baseRange: number;
+    rangeReferenceMass: number;
+    /** range = baseRange * (mass / rangeReferenceMass)^rangeMassExponent */
+    rangeMassExponent: number;
+    /** Extra range factor per compression level (1 = no change). */
+    rangeCompressionFactor: number;
+    /** Fraction of the range (at the outer edge) over which gravity fades to zero. */
+    edgeFadeFraction: number;
+    /** Scale for neutral -> neutral attraction (keeps food from clumping too fast). */
+    neutralMutualScale: number;
+    /** Neutrals lighter than this do not act as gravity sources (performance knob; 0 = all). */
+    minSourceMass: number;
+    /**
+     * Neutrals lighter than this pull players, but not other neutral objects.
+     * Their pull on other neutrals is below ~2 units/s² and costs a lot of CPU
+     * in dense clusters. Set it to 0 to compute every pair.
+     */
+    neutralSourceMinMassForNeutrals: number;
+    /** Limit for the summed gravitational acceleration on a player. */
+    maxPlayerAccel: number;
+    /**
+     * The summed gravity on a player never exceeds this fraction of its boost
+     * thrust, so boost can always escape a gravity well (if the player has mass to burn).
+     */
+    boostEscapeFraction: number;
+    /** Limit for the summed gravitational acceleration on a neutral object. */
+    maxNeutralAccel: number;
+    /**
+     * A source that cannot absorb a player can pull it with at most this fraction
+     * of the player's own thrust acceleration. Only predators can trap you.
+     */
+    nonPredatorPullFactor: number;
+  };
+  compression: {
+    /** Mass ratio between compression thresholds. */
+    ratio: number;
+    /**
+     * Density multiplier per level. Radius = base * sqrt(mass / (initial * density^level)).
+     * Equal to `ratio` (4) means the radius resets to the base radius at every level.
+     * Smaller values keep a slow long-term growth so big players stay visible.
+     */
+    densityFactorPerLevel: number;
+    /** Outgoing gravity multiplier per level: factor^level. */
+    gravityFactorPerLevel: number;
+    /** The level drops again only if mass falls below threshold(level) * this value. */
+    decompressHysteresis: number;
+  };
+  movement: {
+    /** Top speed (units/s) at initial mass. */
+    baseSpeed: number;
+    /** speed = baseSpeed * (initial / mass)^speedExponent */
+    speedExponent: number;
+    /** Linear drag (1/s) at initial mass. Sets responsiveness: thrust accel = speed * drag. */
+    drag: number;
+    /** drag = drag * (initial / mass)^dragMassExponent (heavier = less maneuverable). */
+    dragMassExponent: number;
+    neutralDrag: number;
+    neutralMaxSpeed: number;
+    playerMaxSpeed: number;
+  };
+  boost: {
+    speedMultiplier: number;
+    /** Extra responsiveness while boosting. */
+    dragMultiplier: number;
+    /** Fraction of own mass consumed per second. */
+    massConsumptionPerSecond: number;
+    /** Boost needs at least this much mass above the minimum to start. */
+    minMassToStart: number;
+    /** Consumed mass is released as droplets of at least this mass. */
+    minDropletMass: number;
+    dropletEjectSpeed: number;
+    /**
+     * For this long the emitter and its droplets do not attract each other and
+     * the emitter cannot absorb them, so a boost trail is not re-absorbed.
+     */
+    ownerImmuneTime: number;
+  };
+  absorption: {
+    /** Absorber mass must be >= prey mass * ratio. */
+    ratio: number;
+    /** Neutral prey is absorbed when distance < absorberRadius + preyRadius * factor. */
+    neutralContactFactor: number;
+    /** Player prey is absorbed when distance < max(rA, rB) - min(rA, rB) * factor. */
+    playerOverlapFactor: number;
+  };
+  collision: {
+    /** Fraction of the overlap removed per tick for bodies that cannot absorb each other. */
+    stiffness: number;
+    restitution: number;
+    /** Neutral objects at least this heavy collide with other neutral objects (no stacking). */
+    heavyNeutralMass: number;
+  };
+  decay: {
+    /** Mass above this value slowly decays. */
+    startMass: number;
+    /** Fraction of the mass above startMass lost per second. */
+    ratePerSecond: number;
+    /** Decayed mass is returned to the arena in droplets of this size. */
+    dropletMass: number;
+  };
+  massCutter: {
+    damageFraction: number;
+    cooldown: number;
+    /** Maximum edge-to-edge distance to the target. */
+    range: number;
+    /** A player that was cut cannot be cut again for this long. */
+    protectionTime: number;
+    minDroplets: number;
+    maxDroplets: number;
+    spraySpeed: number;
+    /** The cut player ignores its own cut droplets for this long (others can grab them first). */
+    ownerImmuneTime: number;
+  };
+  repulsion: {
+    cooldown: number;
+    /** Effect radius = radius + own body radius. */
+    radius: number;
+    /** Velocity change at the center of the wave (units/s). */
+    impulse: number;
+    /** Fraction of the push the player feels as recoil from heavier bodies. */
+    recoil: number;
+    protectionTime: number;
+  };
+  magnet: {
+    duration: number;
+    gravityMultiplier: number;
+    maxInventory: number;
+    powerUpCount: number;
+    powerUpMass: number;
+  };
+  spawn: {
+    protectionTime: number;
+    candidateCount: number;
+    /** Wanted clearance between a spawn point and the gravity range of a dangerous player. */
+    safeMargin: number;
+  };
+  neutrals: {
+    types: NeutralTypeConfig[];
+    /** Hard cap on all neutral objects (natural + droplets). */
+    maxEntities: number;
+    /** Color of droplets released by boost, mass cutter and decay. */
+    dropletColor: number;
+  };
+  bots: {
+    count: number;
+    respawnDelayMin: number;
+    respawnDelayMax: number;
+    thinkInterval: number;
+  };
+  camera: {
+    /** Visible half-height (world units) at initial mass. */
+    baseHalfHeight: number;
+    /** halfHeight = base * (mass / initial)^massExponent */
+    massExponent: number;
+    followSharpness: number;
+    zoomSharpness: number;
+  };
+  render: {
+    jellyPoints: number;
+    gridSpacing: number;
+    gridWarp: boolean;
+    gridWarpStrength: number;
+    background: number;
+    gridColor: number;
+    ringColor: number;
+    magnetColor: number;
+  };
+}
+
+export const COLOR_PROGRESSION: readonly number[] = [
+  0x83c9f4, // light blue
+  0x397de0, // blue
+  0x39b88a, // green
+  0xe8c33d, // yellow
+  0xf28b35, // orange
+  0xe74c55, // red
+  0x9252ce, // purple
+  0x242633, // dark
+];
+
+export function createConfig(): GameConfig {
+  return {
+    world: {
+      width: 5000,
+      height: 5000,
+      wallStiffness: 12,
+      seed: 1337,
+    },
+    simulation: {
+      tickRate: 30,
+      maxStepsPerFrame: 5,
+      cellSize: 128,
+    },
+    mass: {
+      initial: 100,
+      min: 100,
+    },
+    body: {
+      playerBaseRadius: 22,
+      neutralMinRadius: 3.5,
+      neutralRadiusScale: 2.0,
+      powerUpRadius: 13,
+    },
+    gravity: {
+      G: 6000,
+      exponent: 1.2,
+      softening: 30,
+      softeningRadiusFactor: 1,
+      baseRange: 300,
+      rangeReferenceMass: 100,
+      rangeMassExponent: 0.25,
+      rangeCompressionFactor: 1,
+      edgeFadeFraction: 0.45,
+      neutralMutualScale: 0.15,
+      minSourceMass: 1,
+      neutralSourceMinMassForNeutrals: 50,
+      maxPlayerAccel: 1100,
+      boostEscapeFraction: 0.7,
+      maxNeutralAccel: 2400,
+      nonPredatorPullFactor: 0.55,
+    },
+    compression: {
+      ratio: 4,
+      densityFactorPerLevel: 2.5,
+      gravityFactorPerLevel: 1.25,
+      decompressHysteresis: 0.7,
+    },
+    movement: {
+      baseSpeed: 240,
+      speedExponent: 0.15,
+      drag: 2.0,
+      dragMassExponent: 0.1,
+      neutralDrag: 0.6,
+      neutralMaxSpeed: 1000,
+      playerMaxSpeed: 1600,
+    },
+    boost: {
+      speedMultiplier: 2.8,
+      dragMultiplier: 1.15,
+      massConsumptionPerSecond: 0.05,
+      minMassToStart: 1,
+      minDropletMass: 1.5,
+      dropletEjectSpeed: 240,
+      ownerImmuneTime: 6,
+    },
+    absorption: {
+      ratio: 1.3,
+      neutralContactFactor: 0.25,
+      playerOverlapFactor: 0.35,
+    },
+    collision: {
+      stiffness: 0.5,
+      restitution: 0.15,
+      heavyNeutralMass: 50,
+    },
+    decay: {
+      startMass: 500,
+      ratePerSecond: 0.003,
+      dropletMass: 10,
+    },
+    massCutter: {
+      damageFraction: 0.09,
+      cooldown: 5,
+      range: 150,
+      protectionTime: 2.5,
+      minDroplets: 3,
+      maxDroplets: 10,
+      spraySpeed: 280,
+      ownerImmuneTime: 1.2,
+    },
+    repulsion: {
+      cooldown: 7,
+      radius: 260,
+      impulse: 700,
+      recoil: 0.6,
+      protectionTime: 1.5,
+    },
+    magnet: {
+      duration: 8,
+      gravityMultiplier: 2,
+      maxInventory: 3,
+      powerUpCount: 10,
+      powerUpMass: 5,
+    },
+    spawn: {
+      protectionTime: 3,
+      candidateCount: 24,
+      safeMargin: 150,
+    },
+    neutrals: {
+      types: [
+        { mass: 1, count: 2600, respawnPerSecond: 50, color: 0xb7c4d1 },
+        { mass: 10, count: 600, respawnPerSecond: 4, color: 0x8fb3c9 },
+        { mass: 50, count: 140, respawnPerSecond: 0.6, color: 0x6f8fa8 },
+        { mass: 200, count: 40, respawnPerSecond: 0.15, color: 0x50657a },
+      ],
+      maxEntities: 12000,
+      dropletColor: 0x9fd3f0,
+    },
+    bots: {
+      count: 16,
+      respawnDelayMin: 2,
+      respawnDelayMax: 4,
+      thinkInterval: 0.18,
+    },
+    camera: {
+      baseHalfHeight: 330,
+      massExponent: 0.18,
+      followSharpness: 7,
+      zoomSharpness: 2.5,
+    },
+    render: {
+      jellyPoints: 48,
+      gridSpacing: 50,
+      gridWarp: true,
+      gridWarpStrength: 0.55,
+      background: 0xf6f7f9,
+      gridColor: 0xe2e6eb,
+      ringColor: 0x64748b,
+      magnetColor: 0x9252ce,
+    },
+  };
+}

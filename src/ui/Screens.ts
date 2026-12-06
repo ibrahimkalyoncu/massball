@@ -1,0 +1,110 @@
+import { escapeHtml, formatMass, formatTime } from './format';
+
+export interface DeathInfo {
+  killerName: string;
+  maxMass: number;
+  maxLevel: number;
+  kills: number;
+  timeAlive: number;
+}
+
+const NAME_KEY = 'massball.name';
+
+function isIosSafariBrowser(): boolean {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return ios && !standalone;
+}
+
+/** Start menu and death screen (DOM overlays). */
+export class Screens {
+  private readonly start: HTMLElement;
+  private readonly death: HTMLElement;
+  private readonly nameInput: HTMLInputElement;
+  private onPlay: ((name: string) => void) | null = null;
+
+  constructor(parent: HTMLElement, touch: boolean) {
+    this.start = document.createElement('div');
+    this.start.className = 'screen start-screen';
+    const controls = touch
+      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Cut</b>, <b>Push</b>, <b>Magnet</b> on the right</p>'
+      : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; Q: cut &middot; E or right click: push &middot; F: magnet</p>';
+    const install = isIosSafariBrowser()
+      ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
+      : '';
+    this.start.innerHTML = `
+      <div class="panel">
+        <h1>MASSBALL</h1>
+        <p class="tagline">Gravity is your weapon. Grow, compress, collapse.</p>
+        <form class="play-form">
+          <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button class="play" type="submit">Play</button>
+        </form>
+        ${controls}
+        ${install}
+      </div>`;
+    this.death = document.createElement('div');
+    this.death.className = 'screen death-screen hidden';
+    parent.append(this.start, this.death);
+
+    const input = this.start.querySelector<HTMLInputElement>('.name');
+    const form = this.start.querySelector<HTMLFormElement>('.play-form');
+    if (!input || !form) throw new Error('Start screen markup is missing');
+    this.nameInput = input;
+    try {
+      this.nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
+    } catch {
+      // Storage is blocked (sandboxed frame, private mode): start empty.
+    }
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.play();
+    });
+  }
+
+  private play(): void {
+    const name = this.nameInput.value.trim().slice(0, 16) || 'Player';
+    try {
+      localStorage.setItem(NAME_KEY, name);
+    } catch {
+      // Private mode: the name is not saved. That is fine.
+    }
+    this.nameInput.blur();
+    this.onPlay?.(name);
+  }
+
+  setPlayHandler(handler: (name: string) => void): void {
+    this.onPlay = handler;
+  }
+
+  showStart(): void {
+    this.death.classList.add('hidden');
+    this.start.classList.remove('hidden');
+  }
+
+  hideAll(): void {
+    this.start.classList.add('hidden');
+    this.death.classList.add('hidden');
+  }
+
+  showDeath(info: DeathInfo): void {
+    this.death.innerHTML = `
+      <div class="panel">
+        <p class="absorbed">Absorbed by</p>
+        <h2>${escapeHtml(info.killerName)}</h2>
+        <dl class="stats">
+          <div><dt>Max mass</dt><dd>${formatMass(info.maxMass)}</dd></div>
+          <div><dt>Level</dt><dd>L${info.maxLevel}</dd></div>
+          <div><dt>Absorbed</dt><dd>${info.kills}</dd></div>
+          <div><dt>Time</dt><dd>${formatTime(info.timeAlive)}</dd></div>
+        </dl>
+        <button class="play again" type="button">Play again</button>
+      </div>`;
+    this.death.querySelector('.again')?.addEventListener('click', () => this.play());
+    this.start.classList.add('hidden');
+    this.death.classList.remove('hidden');
+  }
+}

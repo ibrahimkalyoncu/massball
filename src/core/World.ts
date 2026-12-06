@@ -1,0 +1,313 @@
+import { Kind, type Entity } from '../entities/Entity';
+import { Neutral } from '../entities/Particle';
+import { Player } from '../entities/Player';
+import { PowerUp } from '../entities/PowerUp';
+import { resolveCollisions } from '../physics/CollisionSystem';
+import { accumulateGravity, prepareGravity } from '../physics/GravitySystem';
+import { integrate } from '../physics/Integrator';
+import { getCompressionLevel, neutralRadius } from '../physics/MassModel';
+import { SpatialHash } from '../physics/SpatialHash';
+import { updateAbsorption } from '../systems/AbsorptionSystem';
+import { updateBoost } from '../systems/BoostSystem';
+import { applyAbilities, updateTimers } from '../systems/CombatSystem';
+import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
+import { updateDecay } from '../systems/DecaySystem';
+import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
+import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
+import type { GameEvent } from './Events';
+import type { GameConfig } from './GameConfig';
+import { Random } from './Random';
+
+export type KillListener = (victim: Player, killer: Player) => void;
+
+/**
+ * The simulation state and the fixed-timestep update. It has no rendering,
+ * DOM or timing code, so it runs the same in the browser, in tests, in the
+ * benchmark and (ported) on a future authoritative server.
+ */
+export class World {
+  readonly config: GameConfig;
+  readonly rng: Random;
+  readonly hash: SpatialHash;
+
+  /** All live entities. Indices are stable between two flushes. */
+  entities: Entity[] = [];
+  players: Player[] = [];
+  private readonly playerById = new Map<number, Player>();
+
+  private pendingAdd: Entity[] = [];
+  private hasRemovals = false;
+  private stepping = false;
+  private nextId = 1;
+
+  /** Events since the last time a consumer drained them. */
+  events: GameEvent[] = [];
+  readonly killListeners: KillListener[] = [];
+
+  /** Natural neutral objects per type, and all neutral objects (with droplets). */
+  readonly neutralCounts: number[];
+  neutralTotal = 0;
+  powerUpCount = 0;
+
+  /** Mass waiting to come back into the arena as droplets (decay, leftovers). */
+  arenaMassPool = 0;
+  readonly spawnState: { typeBudget: number[]; powerUpTimer: number };
+
+  tick = 0;
+  time = 0;
+
+  constructor(config: GameConfig) {
+    this.config = config;
+    this.rng = new Random(config.world.seed);
+    this.hash = new SpatialHash(0, 0, config.world.width, config.world.height, config.simulation.cellSize);
+    this.neutralCounts = config.neutrals.types.map(() => 0);
+    this.spawnState = { typeBudget: config.neutrals.types.map(() => 0), powerUpTimer: 0 };
+  }
+
+  get dt(): number {
+    return 1 / this.config.simulation.tickRate;
+  }
+
+  getPlayer(id: number): Player | undefined {
+    return this.playerById.get(id);
+  }
+
+  /**
+   * One fixed simulation tick. Every phase reads the state the previous phase
+   * left, and nothing moves before all forces are known.
+   */
+  step(): void {
+    const dt = this.dt;
+    const prof = this.profiler;
+    let t = prof ? performance.now() : 0;
+    this.stepping = true;
+    this.flush();
+
+    // 1. Capture the current state (render interpolation uses it).
+    const entities = this.entities;
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      e.prevX = e.x;
+      e.prevY = e.y;
+    }
+    updateTimers(this, dt);
+
+    // 2. Spatial hash for neighbor search.
+    this.hash.build(entities);
+    if (prof) t = this.mark(prof, 'hash', t);
+
+    // 3-4. Gravity between all pairs in range, summed as vectors.
+    prepareMovement(this, dt);
+    prepareGravity(this);
+    accumulateGravity(this);
+    if (prof) t = this.mark(prof, 'gravity', t);
+
+    // 5-6. Boost state, movement thrust, abilities.
+    updateBoost(this, dt);
+    applyMovementForces(this, dt);
+    applyAbilities(this);
+    if (prof) t = this.mark(prof, 'movement', t);
+
+    // 7. Integrate acceleration, velocity and position for everyone at once.
+    integrate(this, dt);
+    if (prof) t = this.mark(prof, 'integrate', t);
+
+    // 8. Collisions and absorption on the new positions.
+    this.hash.build(entities);
+    resolveCollisions(this);
+    updateAbsorption(this);
+    if (prof) t = this.mark(prof, 'contacts', t);
+
+    // 9. Mass-driven state, then apply all adds and removes together.
+    updateDecay(this, dt);
+    updateCompression(this);
+    updateSpawns(this, dt);
+    this.flush();
+    this.hash.build(this.entities);
+    if (prof) this.mark(prof, 'spawn+flush', t);
+
+    this.tick++;
+    this.time += dt;
+    this.stepping = false;
+  }
+
+  /** Optional phase timer (debug overlay, benchmark). */
+  profiler: ((phase: string, ms: number) => void) | null = null;
+
+  private mark(prof: (phase: string, ms: number) => void, phase: string, t0: number): number {
+    const now = performance.now();
+    prof(phase, now - t0);
+    return now;
+  }
+
+  // ---------------------------------------------------------------- spawning
+
+  /** Spawns a player at a safe place, with spawn protection. */
+  spawnPlayer(name: string, isBot: boolean, mass = this.config.mass.initial): Player {
+    const pos = findPlayerSpawnPoint(this, mass);
+    const p = this.createPlayer(name, isBot, mass, pos.x, pos.y);
+    p.spawnProtection = this.config.spawn.protectionTime;
+    this.events.push({ type: 'spawn', playerId: p.id });
+    return p;
+  }
+
+  /** Adds a player at an exact position (no protection). Tests use it too. */
+  createPlayer(name: string, isBot: boolean, mass: number, x: number, y: number): Player {
+    const p = new Player(this.nextId++, name, isBot, mass, this.time);
+    p.setPosition(x, y);
+    p.compressionLevel = getCompressionLevel(mass, this.config);
+    refreshPlayerDerived(this, p);
+    this.add(p);
+    return p;
+  }
+
+  spawnNeutral(x: number, y: number, typeIndex: number): Neutral {
+    const type = this.config.neutrals.types[typeIndex];
+    const n = new Neutral(this.nextId++, type.mass, type.color, typeIndex, this.rng.angle());
+    n.radius = neutralRadius(type.mass, this.config);
+    n.setPosition(x, y);
+    this.neutralCounts[typeIndex]++;
+    this.neutralTotal++;
+    this.add(n);
+    return n;
+  }
+
+  /** A loose droplet (boost, mass cutter, decay). `ownerId` -1 = no owner. */
+  spawnDroplet(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    mass: number,
+    ownerId: number,
+    ownerImmune: number,
+    color: number,
+  ): Neutral {
+    const n = new Neutral(this.nextId++, mass, color, -1, this.rng.angle());
+    n.radius = neutralRadius(mass, this.config);
+    n.setPosition(x, y);
+    n.vx = vx;
+    n.vy = vy;
+    n.ownerId = ownerId;
+    n.ownerImmune = ownerImmune;
+    this.neutralTotal++;
+    this.add(n);
+    return n;
+  }
+
+  spawnPowerUp(x: number, y: number): PowerUp {
+    const p = new PowerUp(this.nextId++, this.config.magnet.powerUpMass, 'magnet');
+    p.radius = this.config.body.powerUpRadius;
+    p.setPosition(x, y);
+    this.powerUpCount++;
+    this.add(p);
+    return p;
+  }
+
+  private add(e: Entity): void {
+    this.pendingAdd.push(e);
+    if (!this.stepping) this.flush();
+  }
+
+  // ---------------------------------------------------------------- removal
+
+  /** Marks an entity for removal. It leaves the arrays at the next flush. */
+  removeEntity(e: Entity): void {
+    e.alive = false;
+    this.hasRemovals = true;
+    if (!this.stepping) this.flush();
+  }
+
+  onPlayerAbsorbed(victim: Player, killer: Player): void {
+    killer.stats.kills++;
+    this.arenaMassPool += victim.boostDebt;
+    victim.boostDebt = 0;
+    this.events.push({
+      type: 'playerKilled',
+      victimId: victim.id,
+      victimName: victim.name,
+      killerId: killer.id,
+      killerName: killer.name,
+    });
+    for (const listener of this.killListeners) listener(victim, killer);
+  }
+
+  /** Removes a player without a killer (for example when a human leaves). */
+  removePlayer(p: Player): void {
+    if (!p.alive) return;
+    this.arenaMassPool += p.mass + p.boostDebt;
+    p.boostDebt = 0;
+    this.removeEntity(p);
+  }
+
+  /** Applies pending removals and additions and refreshes indices. */
+  flush(): void {
+    let playersChanged = false;
+    if (this.hasRemovals) {
+      const list = this.entities;
+      let w = 0;
+      for (let r = 0; r < list.length; r++) {
+        const e = list[r];
+        if (e.alive) {
+          list[w] = e;
+          e.index = w;
+          w++;
+          continue;
+        }
+        if (this.forget(e)) playersChanged = true;
+      }
+      list.length = w;
+      this.hasRemovals = false;
+    }
+    if (this.pendingAdd.length > 0) {
+      for (const e of this.pendingAdd) {
+        if (!e.alive) {
+          this.forget(e);
+          continue;
+        }
+        e.index = this.entities.length;
+        this.entities.push(e);
+        if (e.kind === Kind.Player) {
+          this.playerById.set(e.id, e as Player);
+          playersChanged = true;
+        }
+      }
+      this.pendingAdd.length = 0;
+    }
+    if (playersChanged) {
+      this.players = this.entities.filter((e): e is Player => e.kind === Kind.Player);
+    }
+    if (!this.stepping) this.hash.build(this.entities);
+  }
+
+  /** Updates the counters for a removed entity. Returns true for a player. */
+  private forget(e: Entity): boolean {
+    if (e.kind === Kind.Neutral) {
+      const t = (e as Neutral).typeIndex;
+      if (t >= 0) this.neutralCounts[t]--;
+      this.neutralTotal--;
+      return false;
+    }
+    if (e.kind === Kind.PowerUp) {
+      this.powerUpCount--;
+      return false;
+    }
+    this.playerById.delete(e.id);
+    return true;
+  }
+
+  /** Sum of all mass in the world, including mass in transit. Used by tests. */
+  totalMass(): number {
+    let m = this.arenaMassPool;
+    for (const e of this.entities) m += e.mass;
+    for (const e of this.pendingAdd) m += e.mass;
+    for (const p of this.players) m += p.boostDebt;
+    return m;
+  }
+
+  drainEvents(): GameEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+}

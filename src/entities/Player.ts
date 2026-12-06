@@ -1,0 +1,70 @@
+import { createCommand, type PlayerCommand } from '../input/PlayerCommand';
+import { Entity, Kind } from './Entity';
+
+export interface PlayerStats {
+  spawnTime: number;
+  maxMass: number;
+  kills: number;
+  maxLevel: number;
+}
+
+/** A player body. Humans and bots use this same class and the same rules. */
+export class Player extends Entity {
+  name: string;
+  readonly isBot: boolean;
+
+  command: PlayerCommand = createCommand();
+
+  /** Sticky compression level (changes in CompressionSystem). */
+  compressionLevel = 0;
+
+  /** Last non-zero movement direction. Boost uses it when there is no input. */
+  facingX = 1;
+  facingY = 0;
+
+  boosting = false;
+  /** Consumed boost mass that is not yet released as a droplet. */
+  boostDebt = 0;
+
+  cutterCooldown = 0;
+  repulseCooldown = 0;
+  magnetTimer = 0;
+  magnets = 0;
+
+  /** Protection timers (seconds). */
+  spawnProtection = 0;
+  repulseProtection = 0;
+  cutProtection = 0;
+
+  /** Values the movement system computes once per tick. */
+  maxSpeed = 0;
+  drag = 0;
+  /** Thrust acceleration without boost. The gravity limit for non-predators uses it. */
+  thrustAccel = 0;
+  /** Thrust acceleration with boost. The gravity limit uses it. */
+  boostThrustAccel = 0;
+  /** Drag for the current tick (boost changes it). */
+  effectiveDrag = 0;
+
+  stats: PlayerStats;
+
+  constructor(id: number, name: string, isBot: boolean, mass: number, time: number) {
+    super(id, Kind.Player, mass, 0x83c9f4);
+    this.name = name;
+    this.isBot = isBot;
+    this.stats = { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0 };
+  }
+
+  get magnetActive(): boolean {
+    return this.magnetTimer > 0;
+  }
+
+  /** True while the player cannot be absorbed. */
+  get absorbProtected(): boolean {
+    return this.spawnProtection > 0 || this.repulseProtection > 0;
+  }
+}
+
+export function isPlayer(e: Entity): e is Player {
+  return e.kind === Kind.Player;
+}
