@@ -200,7 +200,7 @@ How it works:
 
 Local test: `npm run server:dev`, then `npm run dev` and open `http://localhost:5173/?server=http://localhost:8787` (two tabs or two devices; on a phone use the LAN address of the PC).
 
-Deploy: `npx wrangler login` once, `npm run server:deploy`, then set `DEFAULT_SERVER` in `src/networking/ServerAddress.ts` to the printed workers.dev address and push. A change to the messages needs a new `PROTOCOL_VERSION`: old clients then get "A new version is out: reload the page".
+The server runs at https://massquishy.halil-i-kalyoncu.workers.dev (`DEFAULT_SERVER` in `src/networking/ServerAddress.ts`). It is not deployed by the GitHub workflow: after a change in `server/` or in the simulation, run `npx wrangler login` (once) and `npm run server:deploy`. A change to the messages needs a new `PROTOCOL_VERSION`: old clients then get "A new version is out: reload the page".
 
 Next steps: prediction for the local player (it moves about 130 ms plus the network delay after the input today), more rooms when one gets full, and a smaller encoding if the data use is too high on mobile.
 
