@@ -66,6 +66,18 @@ export function predatorPullLimit(distance: number, contact: number, range: numb
 }
 
 /**
+ * Share (0..1) of the predator pull limit for a predator of mass `source` and
+ * a prey of mass `target`: a small mass ratio gives a shallow well.
+ */
+export function predatorPullRatioShare(source: number, target: number, cfg: GameConfig): number {
+  const g = cfg.gravity;
+  const low = cfg.absorption.ratio;
+  if (g.predatorPullFullRatio <= low) return 1;
+  const u = (source / target - low) / (g.predatorPullFullRatio - low);
+  return g.predatorPullMinShare + (1 - g.predatorPullMinShare) * (u < 0 ? 0 : u > 1 ? 1 : u);
+}
+
+/**
  * Gravity fades smoothly to zero over the outer `fadeFraction` of the range.
  * Inside that zone the full force applies.
  */

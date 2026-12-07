@@ -117,6 +117,23 @@ describe('tutorial', () => {
       },
       20,
     );
+    expect(s.step).toBe('fire');
+    expect(playerNamed(s, 'Giant')).toBeDefined();
+
+    // Boost straight at Giant: the player catches fire on the way and burns it.
+    play(
+      s,
+      (p) => {
+        const giant = playerNamed(s, 'Giant');
+        if (giant && s.phase === 'task') steer(p, giant.x, giant.y, true);
+        else {
+          p.command.moveX = 0;
+          p.command.moveY = 0;
+          p.command.boost = false;
+        }
+      },
+      15,
+    );
     expect(s.step).toBe('push');
 
     play(
@@ -180,6 +197,25 @@ describe('tutorial', () => {
     expect(p2.color).toBe(p.color);
     const range = gravityRange(big2.mass, big2.compressionLevel, s.world.config);
     expect(Math.hypot(big2.x - p2.x, big2.y - p2.y)).toBeLessThan(range + big2.radius + p2.radius);
+  });
+
+  it('starts the fire lesson again when the player hits Giant without fire', () => {
+    const s = newScript();
+    while (s.step !== 'fire') {
+      (s as unknown as { next(): void }).next();
+    }
+    const giant = playerNamed(s, 'Giant');
+    const p = s.local;
+    expect(giant && p).toBeTruthy();
+    if (!giant || !p) return;
+    const oldId = s.localId;
+    // Slow and cold: Giant absorbs it.
+    p.setPosition(giant.x + 1, giant.y);
+    for (let i = 0; i < 10 && s.localId === oldId; i++) tick(s);
+    expect(s.localId).not.toBe(oldId);
+    expect(s.step).toBe('fire');
+    expect(s.phase).toBe('task');
+    expect(playerNamed(s, 'Giant')).toBeDefined();
   });
 
   it('gives the player time to read before Big chases', () => {

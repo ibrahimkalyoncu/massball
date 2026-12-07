@@ -1,0 +1,171 @@
+import { test } from 'vitest';
+import { BotManager } from '../src/ai/BotController';
+import { createConfig, type GameConfig } from '../src/core/GameConfig';
+import { World } from '../src/core/World';
+import type { Player } from '../src/entities/Player';
+import { populateArena } from '../src/systems/SpawnSystem';
+
+/**
+ * Balance bench: bots only. It answers two questions:
+ *  - Can a small player grow? (life times, how many reach 400 mass, who kills them)
+ *  - Is the leader ever in danger? (leader changes, longest reign, mass gap)
+ *
+ * Run: npx vitest run --config bench/vitest.config.ts bench/balance.test.ts --silent=false
+ * Set BALANCE_VARIANTS to a comma list of variant names to run only those.
+ */
+
+interface Variant {
+  label: string;
+  edit: (c: GameConfig) => void;
+}
+
+const VARIANTS: Variant[] = [
+  { label: 'current', edit: () => {} },
+  { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
+  { label: 'deep-wells', edit: (c) => (c.gravity.predatorPullFullRatio = 0) },
+  {
+    // The rules before fire mode: objects need the absorption ratio, no fire, deep wells.
+    label: 'before-fire',
+    edit: (c) => {
+      c.absorption.neutralRatio = c.absorption.ratio;
+      c.fire.enabled = false;
+      c.gravity.predatorPullFullRatio = 0;
+    },
+  },
+];
+
+const SEEDS = [1, 2, 3];
+const SECONDS = 300;
+const GROWN = 400;
+
+interface Totals {
+  lives: number;
+  deaths: number;
+  lifeSum: number;
+  early: number;
+  grown: number;
+  grownTimeSum: number;
+  smallDeaths: number;
+  smallAtMin: number;
+  ratioSum: number;
+  giantKills: number;
+  /** Small deaths by life time: < 5 s, < 15 s, < 30 s, later. */
+  ageBins: number[];
+  /** Small deaths by killer / victim mass: < 2, < 4, < 10, more. */
+  ratioBins: number[];
+  smallBoosting: number;
+  victimMassSum: number;
+  leaderChanges: number;
+  longestReign: number;
+  gapSum: number;
+  gapN: number;
+  fires: number;
+  burns: number;
+  leaderBurns: number;
+  leaderMassSum: number;
+  heatedDeaths: number;
+}
+
+function run(variant: Variant, seed: number, t: Totals): void {
+  const cfg = createConfig();
+  cfg.world.seed = seed;
+  variant.edit(cfg);
+  const world = new World(cfg);
+  populateArena(world);
+  const bots = new BotManager(world);
+  const rate = cfg.simulation.tickRate;
+
+  const grownAt = new Map<number, number>();
+  world.killListeners.push((victim: Player, killer: Player) => {
+    t.deaths++;
+    const life = world.time - victim.stats.spawnTime;
+    t.lifeSum += life;
+    if (life < 30) t.early++;
+    if (victim.stats.maxMass < GROWN) {
+      t.smallDeaths++;
+      t.ratioSum += killer.mass / Math.max(1, victim.mass);
+      if (killer.mass > victim.mass * 4) t.giantKills++;
+      t.ageBins[life < 5 ? 0 : life < 15 ? 1 : life < 30 ? 2 : 3]++;
+      const r = killer.mass / Math.max(1, victim.mass);
+      t.ratioBins[r < 2 ? 0 : r < 4 ? 1 : r < 10 ? 2 : 3]++;
+      if (victim.boosting) t.smallBoosting++;
+      t.victimMassSum += victim.mass;
+      if (victim.mass < cfg.mass.min + 5) t.smallAtMin++;
+      if (victim.heat > 0) t.heatedDeaths++;
+    }
+  });
+  bots.spawnBots(cfg.bots.count);
+
+  let leaderId = -1;
+  let reignStart = 0;
+  let longest = 0;
+  const seen = new Set<number>();
+  for (let i = 0; i < SECONDS * rate; i++) {
+    bots.update(world.dt);
+    world.step();
+    for (const e of world.drainEvents()) {
+      if (e.type === 'fire' && e.on) t.fires++;
+      if (e.type === 'burn') {
+        t.burns++;
+        if (e.targetId === leaderId) t.leaderBurns++;
+      }
+    }
+    for (const p of world.players) {
+      if (!seen.has(p.id)) {
+        seen.add(p.id);
+        t.lives++;
+      }
+      if (p.mass >= GROWN && !grownAt.has(p.id)) {
+        grownAt.set(p.id, world.time - p.stats.spawnTime);
+        t.grown++;
+        t.grownTimeSum += world.time - p.stats.spawnTime;
+      }
+    }
+    if (i % rate === 0) {
+      const sorted = [...world.players].sort((a, b) => b.mass - a.mass);
+      const leader = sorted[0];
+      if (leader && leader.id !== leaderId) {
+        if (leaderId !== -1) t.leaderChanges++;
+        longest = Math.max(longest, i / rate - reignStart);
+        leaderId = leader.id;
+        reignStart = i / rate;
+      }
+      if (leader) t.leaderMassSum += leader.mass;
+      if (sorted.length > 1) {
+        t.gapSum += sorted[0].mass / sorted[1].mass;
+        t.gapN++;
+      }
+    }
+  }
+  longest = Math.max(longest, SECONDS - reignStart);
+  t.longestReign = Math.max(t.longestReign, longest);
+}
+
+function report(label: string, t: Totals): string {
+  const pct = (a: number, b: number): string => `${Math.round((a / Math.max(1, b)) * 100)}%`;
+  return [
+    `${label} (${SEEDS.length} x ${SECONDS} s):`,
+    `lives ${t.lives}, deaths ${t.deaths}, avg life of the dead ${(t.lifeSum / Math.max(1, t.deaths)).toFixed(0)} s, dead within 30 s ${pct(t.early, t.deaths)}`,
+    `reached ${GROWN}: ${pct(t.grown, t.lives)} of lives, avg ${(t.grownTimeSum / Math.max(1, t.grown)).toFixed(0)} s after spawn`,
+    `small deaths (never ${GROWN}) ${t.smallDeaths}, at the minimum mass ${pct(t.smallAtMin, t.smallDeaths)}, killer/victim mass avg ${(t.ratioSum / Math.max(1, t.smallDeaths)).toFixed(1)}x, killer > 4x ${pct(t.giantKills, t.smallDeaths)}`,
+    `small deaths by life <5/<15/<30/later s: ${t.ageBins.join('/')}, by killer ratio <2/<4/<10/more: ${t.ratioBins.join('/')}, boosting ${pct(t.smallBoosting, t.smallDeaths)}, avg victim mass ${(t.victimMassSum / Math.max(1, t.smallDeaths)).toFixed(0)}`,
+    `leader changes ${t.leaderChanges}, longest reign ${Math.round(t.longestReign)} s, leader/second mass avg ${(t.gapSum / Math.max(1, t.gapN)).toFixed(2)}x`,
+    `leader mass avg ${Math.round(t.leaderMassSum / Math.max(1, t.gapN))}, fires ${t.fires}, burns ${t.burns} (on the leader ${t.leaderBurns}), small deaths while hot ${t.heatedDeaths}`,
+  ].join('\n  ');
+}
+
+test('balance: small players and the leader', () => {
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env;
+  const only = env?.BALANCE_VARIANTS;
+  const pick = only ? VARIANTS.filter((v) => only.split(',').includes(v.label)) : VARIANTS;
+  const out: string[] = [];
+  for (const v of pick) {
+    const t: Totals = {
+      lives: 0, deaths: 0, lifeSum: 0, early: 0, grown: 0, grownTimeSum: 0, smallDeaths: 0, smallAtMin: 0,
+      ratioSum: 0, giantKills: 0, ageBins: [0, 0, 0, 0], ratioBins: [0, 0, 0, 0], smallBoosting: 0, victimMassSum: 0, leaderChanges: 0, longestReign: 0, gapSum: 0, gapN: 0, fires: 0, burns: 0, leaderBurns: 0, leaderMassSum: 0, heatedDeaths: 0,
+    };
+    for (const seed of SEEDS) run(v, seed, t);
+    out.push(report(v.label, t));
+  }
+  console.log(out.join(String.fromCharCode(10)));
+});

@@ -41,6 +41,15 @@ const LESSONS: Record<TutorialStep, Lesson> = {
     success: 'You got away! Boost costs a little mass.',
     button: 'btn-boost',
   },
+  fire: {
+    title: 'Catch fire',
+    task: [
+      'Hold Boost and fly straight at Giant. At top speed you catch fire: nobody can absorb you, and your hit burns Giant!',
+      'Hold Space and fly straight at Giant. At top speed you catch fire: nobody can absorb you, and your hit burns Giant!',
+    ],
+    success: 'It burns! A burning slime loses mass as embers, and anyone can eat them.',
+    button: 'btn-boost',
+  },
   push: {
     title: 'Push',
     task: [
@@ -97,7 +106,7 @@ export class TutorialOverlay {
       <div class="screen tut-final hidden">
         <div class="panel">
           <h2>You are ready!</h2>
-          <p class="tagline">Absorb lighter slimes, run from red rings, push when you are in trouble. Grow, compress, collapse!</p>
+          <p class="tagline">Absorb lighter slimes, run from red rings, catch fire to burn giants, push when you are in trouble. Grow, compress, collapse!</p>
           <button class="play tut-play" type="button">Play</button>
         </div>
       </div>`;

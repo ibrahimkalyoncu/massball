@@ -54,6 +54,11 @@ export class Effects {
     }
   }
 
+  /** One spark with its own velocity (fire trails). */
+  spark(x: number, y: number, vx: number, vy: number, size: number, color: number, duration = 0.4): void {
+    this.sparks.push({ x, y, vx, vy, age: 0, duration, size, color });
+  }
+
   update(dt: number): void {
     for (const r of this.rings) r.age += dt;
     for (const p of this.sparks) {

@@ -1,5 +1,7 @@
 import type { World } from '../core/World';
+import type { GameConfig } from '../core/GameConfig';
 import { Kind, type Entity } from '../entities/Entity';
+import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 
 const neighbors: number[] = [];
@@ -17,6 +19,16 @@ export function canAbsorb(a: Player, b: Entity, ratio: number): boolean {
     if ((b as Player).absorbProtected) return false;
   }
   return true;
+}
+
+/**
+ * True if player `a` is heavy enough to absorb neutral body `n`. Neutral
+ * objects need `absorption.neutralRatio` (0 = any size). A shatter piece that
+ * still belongs to another player is a part of that player: it needs `ratio`.
+ */
+export function heavyEnoughFor(a: Player, n: Entity, cfg: GameConfig): boolean {
+  const ownedByOther = (n as Neutral).typeIndex === FRAGMENT_TYPE && n.ownerId >= 0 && n.ownerId !== a.id;
+  return a.mass >= n.mass * (ownedByOther ? cfg.absorption.ratio : cfg.absorption.neutralRatio);
 }
 
 /**
@@ -92,7 +104,7 @@ export function resolveCollisions(world: World): void {
     for (let k = 0; k < count; k++) {
       const n = entities[neighbors[k]];
       if (n.kind !== Kind.Neutral || !n.alive) continue;
-      if (a.mass >= n.mass * ratio) continue;
+      if (heavyEnoughFor(a, n, cfg)) continue;
       if (n.ownerId === a.id && n.ownerImmune > 0) continue;
       separate(a, n);
     }

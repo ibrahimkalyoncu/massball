@@ -11,6 +11,7 @@ import { updateBoost } from '../systems/BoostSystem';
 import { applyAbilities, updateTimers } from '../systems/CombatSystem';
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
+import { applyFireContacts, updateBurning, updateHeat } from '../systems/FireSystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
@@ -125,9 +126,12 @@ export class World {
     integrate(this, dt);
     if (prof) t = this.mark(prof, 'integrate', t);
 
-    // 8. Stone hits, collisions and absorption on the new positions, then the stone items.
+    // 8. Heat from the new speed; stone hits, fire contacts, collisions and
+    //    absorption on the new positions, then the stone items.
     this.hash.build(entities);
+    updateHeat(this, dt);
     applyStoneHits(this);
+    applyFireContacts(this);
     resolveCollisions(this);
     updateAbsorption(this);
     updateStoneItems(this, dt);
@@ -135,6 +139,7 @@ export class World {
 
     // 9. Mass-driven state, then apply all adds and removes together.
     updateDecay(this, dt);
+    updateBurning(this, dt);
     updateCompression(this);
     updateSpawns(this, dt);
     this.flush();
@@ -280,8 +285,9 @@ export class World {
 
   onPlayerAbsorbed(victim: Player, killer: Player): void {
     killer.stats.kills++;
-    this.arenaMassPool += victim.boostDebt;
+    this.arenaMassPool += victim.boostDebt + victim.burnDebt;
     victim.boostDebt = 0;
+    victim.burnDebt = 0;
     this.events.push({
       type: 'playerKilled',
       victimId: victim.id,
@@ -295,8 +301,9 @@ export class World {
   /** Removes a player without a killer (for example when a human leaves). */
   removePlayer(p: Player): void {
     if (!p.alive) return;
-    this.arenaMassPool += p.mass + p.boostDebt;
+    this.arenaMassPool += p.mass + p.boostDebt + p.burnDebt;
     p.boostDebt = 0;
+    p.burnDebt = 0;
     this.removeEntity(p);
   }
 
@@ -358,7 +365,7 @@ export class World {
     let m = this.arenaMassPool;
     for (const e of this.entities) m += e.mass;
     for (const e of this.pendingAdd) m += e.mass;
-    for (const p of this.players) m += p.boostDebt;
+    for (const p of this.players) m += p.boostDebt + p.burnDebt;
     return m;
   }
 

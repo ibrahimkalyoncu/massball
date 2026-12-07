@@ -3,8 +3,9 @@ import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
-import { canAbsorb } from '../physics/CollisionSystem';
+import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
 import { neutralRadius } from '../physics/MassModel';
+import { refreshPlayerDerived } from './CompressionSystem';
 import { shatterPlayer } from './ShatterSystem';
 
 /**
@@ -42,7 +43,8 @@ export interface StoneItem {
 export function stoneHitFraction(ms: number, mt: number, speed: number, cfg: GameConfig): number {
   const total = ms + mt;
   if (total <= 0 || speed <= 0) return 0;
-  const q = (0.5 * speed * speed * ms) / total;
+  const share = Math.max(ms / total, cfg.stone.minMassShare);
+  const q = 0.5 * speed * speed * share;
   return Math.min(1, q / cfg.stone.criticalEnergy);
 }
 
@@ -50,6 +52,7 @@ export function stoneHitFraction(ms: number, mt: number, speed: number, cfg: Gam
 export function populateStoneItems(world: World): void {
   const st = world.config.stone;
   world.stoneItems.length = 0;
+  if (!st.enabled) return;
   for (let i = 0; i < st.itemCount; i++) {
     const item: StoneItem = { x: 0, y: 0, active: true, respawnIn: 0, serial: 0 };
     placeItem(world, item);
@@ -144,7 +147,10 @@ export function applyStoneHits(world: World): void {
       if (!hit || hit.speed < st.minHitSpeed) continue;
       const share = Math.min(cfg.shatter.maxFraction, stoneHitFraction(s.mass, t.mass, hit.speed, cfg));
       const before = t.mass;
-      if (shatterPlayer(world, t, share, hit.nx, hit.ny, hit.speed)) {
+      const broke = st.freePieces
+        ? breakPlayer(world, t, share, hit.nx, hit.ny, hit.speed)
+        : shatterPlayer(world, t, share, hit.nx, hit.ny, hit.speed);
+      if (broke) {
         t.hitProtection = st.hitProtection;
         smashEvent(world, s, t.id, Kind.Player, t.x, t.y, hit.nx, hit.ny, before - t.mass, hit.speed);
       }
@@ -157,7 +163,7 @@ export function applyStoneHits(world: World): void {
       const n = e as Neutral;
       // Natural objects only: not droplets or the pieces of a player.
       if (n.typeIndex < 0 || n.typeIndex >= types) continue;
-      if (n.mass < st.minBreakMass || s.mass >= n.mass * ratio) continue;
+      if (n.mass < st.minBreakMass || heavyEnoughFor(s, n, cfg)) continue;
       const hit = closing(s, n);
       if (!hit || hit.speed < st.minHitSpeed) continue;
       breakNeutral(world, s, n, stoneHitFraction(s.mass, n.mass, hit.speed, cfg), hit.nx, hit.ny, hit.speed);
@@ -181,6 +187,34 @@ function closing(a: Player, b: { x: number; y: number; vx: number; vy: number; r
   hitScratch.ny = ny;
   hitScratch.speed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
   return hitScratch;
+}
+
+/**
+ * `stone.freePieces`: breaks `share` of player `t` off as free food that flies
+ * away from the stone. The player can take it back only after a while.
+ */
+function breakPlayer(world: World, t: Player, share: number, nx: number, ny: number, speed: number): boolean {
+  const cfg = world.config;
+  const st = cfg.stone;
+  const broken = Math.min(t.mass * share, t.mass - cfg.mass.min);
+  if (broken < cfg.shatter.minBrokenMass) return false;
+  t.mass -= broken;
+  refreshPlayerDerived(world, t);
+  const pieces = Math.max(4, Math.min(20, Math.round(broken / st.pieceMass)));
+  const each = broken / pieces;
+  const r = neutralRadius(each, cfg);
+  const rng = world.rng;
+  const base = Math.atan2(ny, nx);
+  const flight = st.pieceSpeed + speed * 0.35;
+  for (let i = 0; i < pieces; i++) {
+    const a = base + rng.range(-1.6, 1.6);
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const v = flight * rng.range(0.6, 1.2);
+    const dist = t.radius + r + 2;
+    world.spawnDroplet(t.x + dx * dist, t.y + dy * dist, t.vx + dx * v, t.vy + dy * v, each, t.id, st.freePieceImmune, t.color);
+  }
+  return true;
 }
 
 /** Breaks `share` of a neutral object into food pieces that fly away from the stone. */

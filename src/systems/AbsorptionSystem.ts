@@ -2,7 +2,7 @@ import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
-import { canAbsorb } from '../physics/CollisionSystem';
+import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
 import { shatterFraction, shatterPlayer } from './ShatterSystem';
 
 interface AbsorbEvent {
@@ -21,8 +21,10 @@ const neighbors: number[] = [];
 const pending: AbsorbEvent[] = [];
 
 /**
- * Absorption depends on mass only (absorber >= prey * ratio), never on the
- * visual radius. All absorptions of a tick are detected first and applied
+ * Absorption of a player depends on mass only (absorber >= prey * ratio),
+ * never on the visual radius. Neutral objects of any size are food
+ * (`absorption.neutralRatio`), but the shatter pieces of another player need
+ * the player ratio. All absorptions of a tick are detected first and applied
  * together, so the result does not depend on entity order:
  *  - the heaviest absorbers are resolved first,
  *  - an absorber that is itself absorbed in this tick absorbs nothing,
@@ -65,7 +67,7 @@ export function updateAbsorption(world: World): void {
         }
         if (e.ownerImmune > 0) continue;
       }
-      if (a.mass < e.mass * ratio) continue;
+      if (!heavyEnoughFor(a, e, cfg)) continue;
       const reach = a.radius + e.radius * neutralFactor;
       if (d2 < reach * reach) pending.push({ absorber: a, prey: e });
     }

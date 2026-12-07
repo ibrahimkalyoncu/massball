@@ -1,6 +1,8 @@
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
+import { heavyEnoughFor } from '../physics/CollisionSystem';
+import { playerMaxSpeed } from '../physics/MassModel';
 import { shatterFraction } from '../systems/ShatterSystem';
 
 const BOT_NAMES = [
@@ -29,6 +31,9 @@ export class BotBrain {
   private moveX = 0;
   private moveY = 0;
   private boost = false;
+  /** Seconds left of a run-up: the bot boosts at a bigger player to catch fire and burn it. */
+  private charge = 0;
+  private chargeId = -1;
 
   constructor(name: string, personality: Personality, wanderAngle: number) {
     this.name = name;
@@ -39,6 +44,7 @@ export class BotBrain {
   /** Writes the bot's command for the next tick; re-plans a few times per second. */
   update(world: World, p: Player, dt: number): void {
     this.thinkTimer -= dt;
+    if (this.charge > 0) this.charge -= dt;
     if (this.thinkTimer <= 0) {
       const base = world.config.bots.thinkInterval;
       this.thinkTimer = base * (1.6 - this.personality.skill) * world.rng.range(0.8, 1.2);
@@ -122,6 +128,41 @@ export class BotBrain {
       }
     }
 
+    // Fire: a bigger player that a blaze would set on fire, and a blazing
+    // player that comes at this bot.
+    const fire = cfg.fire;
+    let burn: Player | null = null;
+    let burnThreat: Player | null = null;
+    if (fire.enabled) {
+      let best = 0;
+      let threatGap = Infinity;
+      for (const o of nearby) {
+        const dx = o.x - p.x;
+        const dy = o.y - p.y;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        const gap = d - o.radius - p.radius;
+        if (o.blazing && !p.blazing && p.burnTimer <= 0 && p.burnImmune <= 0 && o.mass * ratio > p.mass && gap < threatGap) {
+          threatGap = gap;
+          if (gap < 140 + 120 * pers.caution) burnThreat = o;
+        }
+        if (o.blazing || o.burnTimer > 0 || o.burnImmune > 0 || o.spawnProtection > 0) continue;
+        if (p.mass >= o.mass * ratio) continue;
+        // The bigger the target, the better (the king most of all).
+        const score = Math.sqrt(o.mass / p.mass) / (d + 200);
+        if (score > best) {
+          best = score;
+          burn = o;
+        }
+      }
+      if (this.charge > 0 && burn?.id !== this.chargeId) {
+        const kept = nearby.find((o) => o.id === this.chargeId);
+        if (kept && !kept.burning && kept.burnImmune <= 0) burn = kept;
+        else this.charge = 0;
+      }
+    }
+    const canIgnite =
+      fire.enabled && playerMaxSpeed(p.mass, cfg) * cfg.boost.speedMultiplier >= fire.igniteSpeed * 1.03 && p.mass > cfg.mass.min + 15;
+
     // Absorbing a player shatters the absorber for a while. Skip the meal if
     // somebody nearby could then absorb the smaller core.
     if (prey && cfg.shatter.enabled && !stone) {
@@ -149,7 +190,7 @@ export class BotBrain {
       const e = world.entities[ids[k]];
       if (!e || e.kind === Kind.Player) continue;
       if (e.ownerId === p.id && e.ownerImmune > 0) continue;
-      if (p.mass < e.mass * ratio) continue;
+      if (!heavyEnoughFor(p, e, cfg)) continue;
       const value = Math.pow(e.mass, 0.85);
       const dx = e.x - p.x;
       const dy = e.y - p.y;
@@ -186,7 +227,36 @@ export class BotBrain {
     let boost = false;
     const ready = (cd: number): boolean => cd <= 0 && rng.next() < 0.35 + pers.skill * 0.6;
 
-    if (danger > 0.12) {
+    // Attack with fire: when blazing, or during a run-up that is hot enough
+    // for the distance left (too close and still cold: give up and run).
+    let attack = false;
+    if (burn && pers.aggression > 0.3) {
+      if (p.blazing) attack = true;
+      else if (this.charge > 0) {
+        const gap = Math.hypot(burn.x - p.x, burn.y - p.y) - burn.radius - p.radius;
+        if (gap < 120 && p.heat < 0.7) this.charge = 0;
+        else attack = true;
+      }
+    }
+
+    if (burn && attack) {
+      // Blazing (or running up to it): ram the target to set it on fire, and
+      // keep the speed up so the flame stays.
+      const lead = 0.15 + 0.2 * pers.skill;
+      dirX = burn.x + burn.vx * lead - p.x;
+      dirY = burn.y + burn.vy * lead - p.y;
+      boost = p.mass > cfg.mass.min + 4;
+    } else if (burnThreat && ready(p.repulseCooldown)) {
+      // A blazing player comes at this bot: push it away.
+      p.command.repulse = true;
+      dirX = p.x - burnThreat.x;
+      dirY = p.y - burnThreat.y;
+    } else if (p.blazing && danger > 0.12) {
+      // Nobody can absorb it now; it keeps the speed, so the flame stays.
+      dirX = fleeX;
+      dirY = fleeY;
+      boost = p.mass > cfg.mass.min + 4;
+    } else if (danger > 0.12) {
       dirX = fleeX;
       dirY = fleeY;
       const pull = p.gx * threatDirX + p.gy * threatDirY;
@@ -205,6 +275,21 @@ export class BotBrain {
       dirY = smash.y + smash.vy * lead - p.y;
       const d = Math.sqrt(dirX * dirX + dirY * dirY);
       boost = d < 520 && p.mass > cfg.mass.min + 20 && rng.next() < 0.4 + pers.aggression * 0.6;
+    } else if (
+      burn &&
+      canIgnite &&
+      calmExcept(p, burn, threats) &&
+      p.mass > 150 &&
+      Math.hypot(burn.x - p.x, burn.y - p.y) - burn.radius > 480 &&
+      Math.hypot(burn.x - p.x, burn.y - p.y) - burn.radius < 1300 &&
+      rng.next() < pers.aggression * 0.04
+    ) {
+      // Start a run-up: boost at the target from far enough to catch fire on the way.
+      this.charge = 3;
+      this.chargeId = burn.id;
+      dirX = burn.x - p.x;
+      dirY = burn.y - p.y;
+      boost = true;
     } else if (prey && preyScore * 1.2 > foodScore) {
       const lead = 0.25 + 0.25 * pers.skill;
       const tx = prey.x + prey.vx * lead;
@@ -254,6 +339,16 @@ const scratch: number[] = [];
 const nearbyScratch: Player[] = [];
 /** A stone item counts like food of this value (food value = mass^0.85). */
 const STONE_ITEM_VALUE = 60;
+
+/** True when no threat but `target` has this player in its gravity range. */
+function calmExcept(p: Player, target: Player, threats: Player[]): boolean {
+  for (const t of threats) {
+    if (t === target) continue;
+    const r = t.gravityRange + t.radius + 80;
+    if ((t.x - p.x) ** 2 + (t.y - p.y) ** 2 < r * r) return false;
+  }
+  return true;
+}
 
 function isNearThreat(x: number, y: number, threats: Player[], caution: number): boolean {
   for (const t of threats) {

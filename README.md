@@ -38,26 +38,28 @@ There is no shooting. Multi-touch works: you can steer, hold boost and tap Push 
 
 ## Tutorial
 
-The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has six short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:
+The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has seven short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:
 
 1. **Move** to a ring.
 2. **Eat** food until you are 50 mass heavier.
 3. **Absorb** Snack, a lighter slime that runs away slowly. The card then explains the shatter rule while your pieces come back.
 4. **Run** from Big, a heavier slime with a red ring. It waits 2 s, then chases you; boost out of its ring. If it catches you, the lesson starts again.
-5. **Push** away the heavy rocks around you.
-6. **Compress**: grow to 400 mass.
+5. **Catch fire**: boost straight at Giant, a heavy slime that does not move. You catch fire on the way, and your hit sets Giant on fire. If you touch it without fire, it absorbs you and the lesson starts again.
+6. **Push** away the heavy rocks around you.
+7. **Compress**: grow to 400 mass.
 
-The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. The lessons are placed toward the middle of the world, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
+The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. Two things differ: it shows the gravity rings of all players (the run lesson points at Big's red ring), and neutral objects need the absorption ratio (the rocks of the push lesson must not be food). The lessons are placed toward the middle of the world, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
 
 ## How the game works
 
 - **Mass.** Players start at 100 mass, which is also the minimum. There is no maximum. Mass sets gravity strength, speed and what you can absorb. Neutral objects have mass 1, 10, 50 and 200.
 - **Gravity.** `F = G × (m1 × m2)^1.2 / (d² + softening²)`, with smooth fade-out at the edge of the source's range. Forces are summed as vectors for all pairs first, then everything moves together.
 - **Escape gets easier with distance.** The pull of a player that can absorb you is limited to 90% of your boost thrust when you touch it, and the limit falls to zero at the edge of its range. Close to it you need boost; past about half of its range your normal thrust is enough.
-- **Gravity ring.** The thin ring around each player is its real interaction range (the same function the physics uses). It is red for players that can absorb you, and fades when it is far away or small. The specks on the floor are pulled toward heavy bodies and glow there, so you can also see the gravity wells.
+- **Shallow wells.** A predator only a little heavier than you has a shallow well: at 1.3× your mass its pull limit is 40% of the full limit, and it grows to the full limit at 4× your mass. Only giants trap you; a slightly bigger hunter must catch you with speed.
+- **Gravity ring.** The thin ring around your player is its real interaction range (the same function the physics uses). The rings of the other players are hidden, so the screen stays clear. The specks on the floor are pulled toward heavy bodies and glow there, so you can still see every gravity well.
 - **Movement.** Full speed (670 units/s) up to 400 mass, then `speed = 670 × (400 / mass)^0.12`, so large players slow down only a little. Movement is a thrust force against drag, so you keep momentum.
 - **Boost.** ×1.6 speed while held, burns 5% of your mass per second as droplets behind you, stops at 100 mass, no cooldown.
-- **Absorption.** You absorb a body when your mass is at least 1.3× its mass and you overlap it. Mass, not radius, decides. The prey stretches into the absorber and the mass transfers exactly.
+- **Absorption.** You absorb a player when your mass is at least 1.3× its mass and you overlap it. Mass, not radius, decides. Neutral objects (food, rocks, droplets) are food at any size; only the shatter pieces of another player need the 1.3× rule, because they are a part of that player. The prey stretches into the absorber and the mass transfers exactly.
 - **Shatter and regroup.** Every player you absorb hits you. The impact energy decides how much of you breaks off, as in planetary collisions: `Q = ½ × μ × v² / (m1 + m2)` with the reduced mass `μ = m1 × m2 / (m1 + m2)` and the closing speed `v`, then `broken share = 0.5 × Q / Q*` (at most 60%). A slow bite of a small player breaks little or nothing; a fast collision with a heavy prey breaks a lot. The pieces fly out, then steer back to you, and after 3 s all survivors rejoin. Meanwhile:
   - anyone heavy enough can absorb your pieces, and that mass is lost for you,
   - your core is smaller, so players that were too small before can absorb it,
@@ -65,7 +67,12 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
 
   A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
 - **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
-- **Stone mode.** Six glowing stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
+- **Fire mode.** Move faster than 850 units/s and you heat up; after 0.2 s you catch fire (longer when you are only just faster). The speed is absolute: in open space a light player at full speed catches fire after about 0.6 s of boost (1 s from rest), a 1,600-mass player after about 1.7 s, and above about 2,800 mass boost alone is not enough (a fall into a giant's gravity well still is). While you blaze:
+  - nobody can absorb you,
+  - a touch sets a player that you cannot absorb on fire. It burns for 3.5 s and loses 7% of its mass per second (about a fifth in all) as embers that fly out of its gravity well. Anyone can eat the embers at once; the burning player can take them back only after 15 s. After a burn it cannot catch fire again for 3 s.
+
+  The flame goes out 0.6 s after you are slower again. Bots catch fire when they flee or chase, run up at bigger players to burn them, and push blazing players away.
+- **Stone mode** (off for now: `stone.enabled`). Stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
   - you are 30% faster, nobody can absorb you, and you do not shatter when you absorb a player,
   - a hit on a body you cannot absorb breaks pieces off it. The broken share is `Q / Q*` with `Q = ½ × v² × m_stone / (m_stone + m_target)` (the closing speed `v` along the contact, `Q*` = `stone.criticalEnergy`), at most 60% for a player. So speed counts most, and a heavier target breaks less: with full boost into a player at rest, an equal player loses 60%, a player 4× heavier about a third, a player 10× heavier about 15%. Hits slower than 160 units/s break nothing.
   - A player you break shatters as usual: its pieces fly out and come back after 3 s, and anyone heavy enough (you too) can take them. For 0.6 s nobody can absorb it, and it cannot break again until its pieces are back.
@@ -86,7 +93,9 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
 - **Radius after compression.** The reference model used density ×4 per level, which puts every player back at the base radius at each level, so a 1.6M player looks like a new one. The default is ×2.5 (`compression.densityFactorPerLevel`): the radius still drops visibly at each collapse but grows slowly over the levels. Set it to 4 for the reference behavior.
 - **Light neutral objects.** Objects under 50 mass pull players but not other neutral objects; that pull is below about 2 units/s² and cost most of the CPU in dense clusters (`gravity.neutralSourceMinMassForNeutrals`, 0 = all pairs). Heavy neutral objects collide with other neutral objects so food does not pile up inside them.
 - **Own droplets.** For 6 s a boost droplet and the player that released it do not attract or absorb each other, so you cannot re-absorb your own trail. Shatter pieces do not attract their owner either: they fly out, then steer back by themselves, so other players have a fair chance to take them.
-- **Stone mode values.** All in `stone`: `itemCount` (0 turns it off), `respawnDelay`, `duration`, `maxTime`, `speedMultiplier`, `criticalEnergy` (lower = breaks more), `minHitSpeed`, `hitProtection`, and the food pieces of broken neutral objects.
+- **Fire mode values.** All in `fire`: `enabled`, `igniteSpeed`, `heatUpTime` and `heatSpread` (how fast you heat up above the speed), `coolDownTime`, `burnTime`, `burnRate`, `burnImmuneTime`, and the embers (`emberMass`, `maxEmbersPerSecond`, `emberSpeed` + `emberRangeSpeed` × gravity range, `emberImmune`).
+- **Small players.** Objects of any size are food (`absorption.neutralRatio` 0) and wells are shallow for small mass ratios (`gravity.predatorPullMinShare`, `gravity.predatorPullFullRatio`; set the ratio to 0 for the old deep wells). `npm run balance` prints life times, how many players reach 400 mass, who kills the small ones and how safe the leader is, for the current rules and the rules before fire mode. In the last run (3 seeds × 5 min of bots), compared with the rules before: small players that died before 400 mass 142 → 117, players that reached 400 mass 54% → 63% (in 15 s instead of 20 s), leader/second mass 10× → 6×; the leader was set on fire 25 times in 15 minutes.
+- **Stone mode values.** Off for now (`stone.enabled` false); the code and tests stay, with the last tested values. All in `stone`: `itemCount`, `respawnDelay`, `duration`, `maxTime`, `speedMultiplier`, `criticalEnergy` (lower = breaks more), `minMassShare` (a lower limit of the stone's mass share, so a small stone still breaks a giant), `freePieces` and `freePieceImmune` (broken pieces are free food that does not return), `minHitSpeed`, `hitProtection`, and the food pieces of broken neutral objects.
 - **No shooting.** The earlier Mass Cutter and Magnet abilities were removed: the shatter rule gives small players their chance against big ones without a ranged attack.
 
 ## Project structure
@@ -97,15 +106,16 @@ src/
                Game (client wiring), Events, Random (seeded), UrlOptions
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
-  systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Stone (items, stone mode, hits),
+  systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Fire (heat, flame, burning),
+               Stone (items, stone mode, hits; off),
                Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
   rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
-               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), StoneItems, Textures, Effects,
+               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), StoneItems, Textures, Effects,
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
   networking/  GameProtocol (message shapes), NetworkClient (LocalTransport + WebSocket client)
-  tutorial/    TutorialScript (lessons, Snack and Big, progress; no DOM)
+  tutorial/    TutorialScript (lessons, Snack, Big and Giant, progress; no DOM)
   ui/          Hud, Screens, TutorialOverlay (lesson card, target ring, edge arrow)
   pwa/         registerSW, sw.template.js
 tests/         unit tests
@@ -121,12 +131,12 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 3. Compute and sum gravity for all pairs in range (force accumulators only).
 4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends).
 5. Integrate acceleration, velocity and position for all bodies at once.
-6. Rebuild the hash; stone hits (before the collision response removes the closing speed), soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
-7. Decay, compression, spawns; apply all additions and removals.
+6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (before the collision response removes the closing speed), soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
+7. Decay, burning (embers), compression, spawns; apply all additions and removals.
 
 ### Liquid bodies
 
-Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). In stone mode the soft parts mostly stop and the outline gets facets, with cracks and flat chips on a matte gray body; it flickers in the last 1.5 s. It is visual only: the physics uses circles.
+Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). In stone mode the soft parts mostly stop and the outline gets facets, with cracks and flat chips on a matte gray body; it flickers in the last 1.5 s. In fire mode an orange glow grows with the heat; a blazing body sits in a flickering comet of flame with sparks behind it, and a burning body has flame tongues all around and glows orange while its embers fly out. It is visual only: the physics uses circles.
 
 ### Look
 

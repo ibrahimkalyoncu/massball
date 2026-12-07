@@ -93,6 +93,14 @@ export interface GameConfig {
      * Close to a predator you need boost; farther out normal thrust escapes.
      */
     predatorPullExponent: number;
+    /**
+     * A predator only a little heavier than its prey has a shallow well: its
+     * pull limit is `predatorPullMinShare` of the full limit at the absorption
+     * ratio and grows to the full limit at mass ratio `predatorPullFullRatio`.
+     * (predatorPullFullRatio <= absorption.ratio: always the full limit.)
+     */
+    predatorPullMinShare: number;
+    predatorPullFullRatio: number;
     /** Limit for the summed gravitational acceleration on a neutral object. */
     maxNeutralAccel: number;
     /**
@@ -148,8 +156,13 @@ export interface GameConfig {
     ownerImmuneTime: number;
   };
   absorption: {
-    /** Absorber mass must be >= prey mass * ratio. */
+    /** Absorber mass must be >= prey mass * ratio (players, and shatter pieces of other players). */
     ratio: number;
+    /**
+     * The same rule for neutral objects (food, rocks, droplets). 0 = a player
+     * absorbs a neutral object of any size.
+     */
+    neutralRatio: number;
     /** Neutral prey is absorbed when distance < absorberRadius + preyRadius * factor. */
     neutralContactFactor: number;
     /** Player prey is absorbed when distance < max(rA, rB) - min(rA, rB) * factor. */
@@ -224,7 +237,9 @@ export interface GameConfig {
    * hit on a body it cannot absorb breaks pieces off that body.
    */
   stone: {
-    /** Stone items in the arena at the same time (0 = no stone mode). */
+    /** Off: no stone items in the arena (the rest of the stone rules then never start). */
+    enabled: boolean;
+    /** Stone items in the arena at the same time. */
     itemCount: number;
     /** Seconds until a taken item appears again at another place. */
     respawnDelay: number;
@@ -240,6 +255,18 @@ export interface GameConfig {
      * broken share = 0.5 * v² * ms / (ms + mt) / criticalEnergy.
      */
     criticalEnergy: number;
+    /**
+     * Lower limit of the stone's mass share ms / (ms + mt) in that formula, so a
+     * small stone still breaks a giant (0 = the plain formula).
+     */
+    minMassShare: number;
+    /**
+     * True: the pieces a stone breaks off a player are free food and do not
+     * come back to it; the owner can take them only after `freePieceImmune` s.
+     * False: the player shatters as usual and its pieces return.
+     */
+    freePieces: boolean;
+    freePieceImmune: number;
     /** Hits slower than this (closing speed along the contact normal) break nothing. */
     minHitSpeed: number;
     /** Seconds a player that a stone broke cannot be absorbed, so a hit never kills at once. */
@@ -251,6 +278,47 @@ export interface GameConfig {
     maxPieces: number;
     /** Scatter speed of the pieces of a broken neutral object. */
     pieceSpeed: number;
+  };
+  /**
+   * Fire mode: a player that moves faster than `igniteSpeed` heats up and
+   * catches fire. The speed is absolute, so light players reach it with boost
+   * and heavy (slow) players only seldom. Nobody can absorb a blazing player,
+   * and it sets the players it touches but cannot absorb on fire.
+   */
+  fire: {
+    enabled: boolean;
+    /** Speed (units/s) above which a player heats up. */
+    igniteSpeed: number;
+    /**
+     * Seconds until the player catches fire at igniteSpeed + heatSpread or
+     * faster. Closer to igniteSpeed it heats up more slowly, so a heavy player
+     * whose boost only just passes the speed takes long.
+     */
+    heatUpTime: number;
+    heatSpread: number;
+    /** Seconds below igniteSpeed until the heat is gone and the flame goes out. */
+    coolDownTime: number;
+    /** Seconds a touched player burns. */
+    burnTime: number;
+    /** Share of its mass a burning player loses per second, as embers. */
+    burnRate: number;
+    /** After it burned, a player cannot catch fire again for this long. */
+    burnImmuneTime: number;
+    /** Embers: smallest mass, and the most per second (bigger bodies release bigger embers). */
+    emberMass: number;
+    maxEmbersPerSecond: number;
+    /**
+     * Ember speed: emberSpeed + emberRangeSpeed * gravity range of the burning
+     * body, so the embers of a giant land outside its gravity well.
+     */
+    emberSpeed: number;
+    emberRangeSpeed: number;
+    /**
+     * Seconds the burning player neither pulls nor absorbs its own embers.
+     * Everyone else can eat them at once.
+     */
+    emberImmune: number;
+    emberColor: number;
   };
   spawn: {
     protectionTime: number;
@@ -285,6 +353,8 @@ export interface GameConfig {
     dotSpacing: number;
     fieldWarp: boolean;
     fieldWarpStrength: number;
+    /** False: only the local player's gravity ring shows (less clutter). The tutorial shows all. */
+    otherRings: boolean;
     background: number;
     dotColor: number;
     ringColor: number;
@@ -354,6 +424,8 @@ export function createConfig(): GameConfig {
       boostEscapeFraction: 0.9,
       predatorPullAtContact: 0.9,
       predatorPullExponent: 0.75,
+      predatorPullMinShare: 0.4,
+      predatorPullFullRatio: 4,
       maxNeutralAccel: 6700,
       nonPredatorPullFactor: 0.55,
     },
@@ -384,6 +456,7 @@ export function createConfig(): GameConfig {
     },
     absorption: {
       ratio: 1.3,
+      neutralRatio: 0,
       neutralContactFactor: 0.25,
       playerOverlapFactor: 0.35,
     },
@@ -425,6 +498,8 @@ export function createConfig(): GameConfig {
       protectionTime: 1.5,
     },
     stone: {
+      // Off for now; the values below are the tested ones for when it comes back.
+      enabled: false,
       itemCount: 6,
       respawnDelay: 12,
       itemRadius: 26,
@@ -432,12 +507,31 @@ export function createConfig(): GameConfig {
       maxTime: 14,
       speedMultiplier: 1.3,
       criticalEnergy: 600000,
+      minMassShare: 0.4,
+      freePieces: true,
+      freePieceImmune: 8,
       minHitSpeed: 160,
       hitProtection: 0.6,
       minBreakMass: 50,
       pieceMass: 8,
       maxPieces: 14,
-      pieceSpeed: 260,
+      pieceSpeed: 700,
+    },
+    fire: {
+      enabled: true,
+      igniteSpeed: 850,
+      heatUpTime: 0.2,
+      heatSpread: 100,
+      coolDownTime: 0.6,
+      burnTime: 3.5,
+      burnRate: 0.07,
+      burnImmuneTime: 3,
+      emberMass: 4,
+      maxEmbersPerSecond: 14,
+      emberSpeed: 300,
+      emberRangeSpeed: 0.55,
+      emberImmune: 15,
+      emberColor: 0xff8a3d,
     },
     spawn: {
       protectionTime: 3,
@@ -471,6 +565,7 @@ export function createConfig(): GameConfig {
       dotSpacing: 56,
       fieldWarp: true,
       fieldWarpStrength: 0.55,
+      otherRings: false,
       background: 0x1c1440,
       dotColor: 0xc9b8ff,
       ringColor: 0xd9ccff,

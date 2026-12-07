@@ -8,20 +8,44 @@ const noShatter = (c: GameConfig): void => {
 };
 
 describe('absorption', () => {
-  it('needs a mass ratio of 1.3', () => {
-    const world = testWorld();
+  it('needs a mass ratio of 1.3 for a player', () => {
+    const world = testWorld(noShatter);
     const a = world.createPlayer('a', true, 129, CENTER, CENTER);
-    const n = addNeutral(world, CENTER + 3, CENTER, 100);
+    const prey = world.createPlayer('prey', true, 100, CENTER + 3, CENTER);
     world.step();
-    expect(n.alive).toBe(true);
+    expect(prey.alive).toBe(true);
 
-    const world2 = testWorld();
+    const world2 = testWorld(noShatter);
     const b = world2.createPlayer('b', true, 131, CENTER, CENTER);
-    const n2 = addNeutral(world2, CENTER + 3, CENTER, 100);
+    const prey2 = world2.createPlayer('prey', true, 100, CENTER + 3, CENTER);
     world2.step();
-    expect(n2.alive).toBe(false);
+    expect(prey2.alive).toBe(false);
     expect(b.mass).toBeCloseTo(231, 6);
     expect(a.mass).toBeCloseTo(129, 6);
+  });
+
+  it('absorbs a neutral object of any size', () => {
+    const world = testWorld();
+    const p = world.createPlayer('p', true, 100, CENTER, CENTER);
+    const rock = addNeutral(world, CENTER + 3, CENTER, 400);
+    world.step();
+    expect(rock.alive).toBe(false);
+    expect(p.mass).toBeCloseTo(500, 6);
+  });
+
+  it('needs the player ratio for a shatter piece of another player', () => {
+    const world = testWorld();
+    const owner = world.createPlayer('owner', true, 2000, CENTER - 2000, CENTER);
+    // The owner is regrouping, so the piece stays out.
+    owner.regroupTimer = 3;
+    owner.shatterMass = 2100;
+    const p = world.createPlayer('p', true, 129, CENTER, CENTER);
+    const piece = world.spawnFragment(CENTER + 3, CENTER, 0, 0, 100, 20, owner.id, 3, owner.color);
+    world.step();
+    expect(piece.alive).toBe(true);
+    p.mass = 131;
+    world.step();
+    expect(piece.alive).toBe(false);
   });
 
   it('transfers exactly the prey mass between players', () => {

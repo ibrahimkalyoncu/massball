@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { World } from '../src/core/World';
 import type { Entity } from '../src/entities/Entity';
 import { accumulateGravity, prepareGravity } from '../src/physics/GravitySystem';
-import { gravityMultiplier, gravityRange, playerRadius, predatorPullLimit, rangeFalloff } from '../src/physics/MassModel';
+import {
+  gravityMultiplier,
+  gravityRange,
+  playerRadius,
+  predatorPullLimit,
+  predatorPullRatioShare,
+  rangeFalloff,
+} from '../src/physics/MassModel';
 import { prepareMovement } from '../src/systems/MovementSystem';
 import { addNeutral, CENTER, testWorld } from './helpers';
 
@@ -186,5 +193,19 @@ describe('gravity', () => {
     computeGravity(world);
     expect(p.gx).toBe(0);
     expect(d.gx).toBe(0);
+  });
+
+  it('gives a predator only a little heavier than its prey a shallow well', () => {
+    const cfg = testWorld().config;
+    const g = cfg.gravity;
+    const low = cfg.absorption.ratio;
+    expect(predatorPullRatioShare(low * 100, 100, cfg)).toBeCloseTo(g.predatorPullMinShare, 9);
+    expect(predatorPullRatioShare(g.predatorPullFullRatio * 100, 100, cfg)).toBeCloseTo(1, 9);
+    expect(predatorPullRatioShare(50 * 100, 100, cfg)).toBe(1);
+    const mid = predatorPullRatioShare(((low + g.predatorPullFullRatio) / 2) * 100, 100, cfg);
+    expect(mid).toBeCloseTo((g.predatorPullMinShare + 1) / 2, 9);
+    // Off: always the full limit.
+    g.predatorPullFullRatio = 0;
+    expect(predatorPullRatioShare(low * 100, 100, cfg)).toBe(1);
   });
 });

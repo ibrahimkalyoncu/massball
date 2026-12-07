@@ -1,7 +1,7 @@
 import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
 import type { Player } from '../entities/Player';
-import { gravityMultiplier, gravityRange, predatorPullLimit } from './MassModel';
+import { gravityMultiplier, gravityRange, predatorPullLimit, predatorPullRatioShare } from './MassModel';
 
 const neighbors: number[] = [];
 
@@ -140,7 +140,10 @@ function addPull(s: Entity, t: Entity, world: World): void {
       t.nfy += dy * inv;
       return;
     }
-    const limit = predatorPullLimit(d, s.radius + t.radius, range, (t as Player).boostThrustAccel, world.config) * t.mass;
+    const limit =
+      predatorPullLimit(d, s.radius + t.radius, range, (t as Player).boostThrustAccel, world.config) *
+      predatorPullRatioShare(s.mass, t.mass, world.config) *
+      t.mass;
     if (force > limit) force = limit;
   } else if (s.kind !== Kind.Player) {
     force *= g.neutralMutualScale;

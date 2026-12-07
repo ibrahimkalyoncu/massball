@@ -7,7 +7,7 @@ import type { Player } from '../entities/Player';
 import { gravityRange, neutralRadius } from '../physics/MassModel';
 
 /** The lessons, in order. */
-export const TUTORIAL_STEPS = ['move', 'eat', 'absorb', 'escape', 'push', 'compress'] as const;
+export const TUTORIAL_STEPS = ['move', 'eat', 'absorb', 'escape', 'fire', 'push', 'compress'] as const;
 export type TutorialStep = (typeof TUTORIAL_STEPS)[number];
 
 /**
@@ -39,6 +39,8 @@ const INFO_TIME = 4.5;
 const EAT_GOAL = 50;
 /** Big waits this long before it chases, so the player can read the card. */
 const BIG_WAIT = 2;
+/** Room between the player and Giant in the fire lesson: enough to catch fire on the way. */
+const FIRE_RUN_UP = 800;
 
 /**
  * A calm practice arena: a little food, no bots and no rocks. The lessons
@@ -54,15 +56,19 @@ export function tutorialConfig(base: GameConfig): GameConfig {
   });
   cfg.bots.count = 0;
   cfg.decay.ratePerSecond = 0;
-  cfg.stone.itemCount = 0;
+  cfg.stone.enabled = false;
+  // The rocks of the push lesson close around the player: they must not be food.
+  cfg.absorption.neutralRatio = cfg.absorption.ratio;
+  // The run lesson points at Big's red ring.
+  cfg.render.otherRings = true;
   cfg.world.seed = 7;
   return cfg;
 }
 
 /**
- * The playable tutorial: six short lessons in a practice arena, each with a
+ * The playable tutorial: seven short lessons in a practice arena, each with a
  * task that the player does with the real controls. It owns its own world,
- * drives the tutorial slimes (Snack and Big) and checks the tasks. It has no
+ * drives the tutorial slimes (Snack, Big and Giant) and checks the tasks. It has no
  * DOM code; the overlay reads `step`, `phase` and `target`.
  */
 export class TutorialScript {
@@ -79,6 +85,8 @@ export class TutorialScript {
   private startMass = 0;
   private snackId = -1;
   private bigId = -1;
+  private giantId = -1;
+  private giantMass = 0;
   /** A Big that gave up: it moves away and is removed when it is far. */
   private leavingId = -1;
   private bigWait = 0;
@@ -140,6 +148,18 @@ export class TutorialScript {
       case 'escape':
         this.driveBig(p, dt);
         break;
+      case 'fire': {
+        const giant = this.world.getPlayer(this.giantId);
+        if (giant && this.phase === 'task') {
+          // Giant does not grow (food drifts into it): a bigger mass would compress it to a smaller target.
+          if (giant.mass > this.giantMass && !giant.burning) {
+            this.world.arenaMassPool += giant.mass - this.giantMass;
+            giant.mass = this.giantMass;
+          }
+          this.target = { x: giant.x, y: giant.y, radius: giant.radius * 1.3 };
+        }
+        break;
+      }
       case 'compress':
         // Also done when the player compressed before this lesson.
         if (this.phase === 'task' && p.compressionLevel >= 1) this.succeed();
@@ -157,6 +177,7 @@ export class TutorialScript {
       }
       if (this.phase !== 'task') continue;
       if (this.step === 'push' && e.type === 'repulse' && e.playerId === this.localId) this.succeed();
+      if (this.step === 'fire' && e.type === 'burn' && e.playerId === this.localId && e.targetId === this.giantId) this.succeed();
     }
   }
 
@@ -194,6 +215,9 @@ export class TutorialScript {
       case 'escape':
         this.spawnBig(p);
         break;
+      case 'fire':
+        this.spawnGiant(p);
+        break;
       case 'push': {
         p.repulseCooldown = 0;
         // Rocks close around the player, so the push is easy to see. They are
@@ -226,6 +250,13 @@ export class TutorialScript {
 
   private next(): void {
     if (this.step === 'push') this.removeRocks();
+    if (this.step === 'fire') {
+      // Giant burns on and moves away. A Big that is still on its way out goes at once.
+      const big = this.world.getPlayer(this.leavingId);
+      if (big) this.world.removePlayer(big);
+      this.leavingId = this.giantId;
+      this.giantId = -1;
+    }
     if (this.stepIndex >= TUTORIAL_STEPS.length - 1) {
       this.finish();
       return;
@@ -237,7 +268,7 @@ export class TutorialScript {
   private onKill(victim: Player, killer: Player): void {
     if (victim.id === this.snackId && killer.id === this.localId) {
       this.snackId = -1;
-      if (this.phase === 'task') {
+      if (this.step === 'absorb' && this.phase === 'task') {
         // Absorbing a player shatters the absorber: explain it, wait for the regroup.
         this.phase = 'info';
         this.timer = INFO_TIME;
@@ -272,6 +303,13 @@ export class TutorialScript {
       if (big) this.world.removePlayer(big);
       this.bigId = -1;
       this.spawnBig(p);
+      this.phase = 'task';
+    }
+    if (this.step === 'fire') {
+      const giant = this.world.getPlayer(this.giantId);
+      if (giant) this.world.removePlayer(giant);
+      this.giantId = -1;
+      this.spawnGiant(p);
       this.phase = 'task';
     }
   }
@@ -344,6 +382,22 @@ export class TutorialScript {
       this.bigId = -1;
       this.succeed();
     }
+  }
+
+  /**
+   * Giant: a heavy slime that does not move, with room in front of it for a
+   * run-up. The player catches fire on the way and burns it.
+   */
+  private spawnGiant(p: Player): void {
+    const cfg = this.world.config;
+    // Heavy enough for a deep well (it pulls the player in), light enough to stay at level 1 (a big target).
+    const mass = clamp(p.mass * 4.5, 1100, 1550);
+    const giant = this.world.createPlayer('Giant', true, mass, p.x, p.y);
+    this.giantMass = mass;
+    const at = this.ahead(p, 0.1, giant.radius + p.radius + FIRE_RUN_UP);
+    giant.setPosition(clamp(at.x, 300, cfg.world.width - 300), clamp(at.y, 300, cfg.world.height - 300));
+    this.giantId = giant.id;
+    this.target = { x: giant.x, y: giant.y, radius: giant.radius * 1.3 };
   }
 
   /** A Big that gave up moves away and is removed when it is far from the player. */

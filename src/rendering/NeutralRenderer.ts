@@ -65,6 +65,7 @@ export class NeutralRenderer {
     const top = cam.top - margin;
     const bottom = cam.bottom + margin;
     const minScreenRadius = 0.6 / cam.zoom;
+    const ember = world.config.fire.emberColor;
 
     for (const e of world.entities) {
       if (e.kind === Kind.Player) continue;
@@ -102,7 +103,9 @@ export class NeutralRenderer {
       p.scaleX = sx;
       p.scaleY = sy;
       p.tint = e.color;
-      p.alpha = !fragment && e.ownerImmune > 0 ? 0.8 : 1;
+      // Embers of a burning body glow and flicker.
+      if (e.color === ember) p.alpha = 0.7 + 0.3 * Math.sin(this.time * 18 + n.phase * 5);
+      else p.alpha = !fragment && e.ownerImmune > 0 ? 0.8 : 1;
       children.push(p);
     }
 

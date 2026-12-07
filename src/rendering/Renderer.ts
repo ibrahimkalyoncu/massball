@@ -8,11 +8,12 @@ import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
-import { canAbsorb } from '../physics/CollisionSystem';
+import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
 import { Effects } from './Effects';
+import { drawBlaze, drawBurn, FLAME_CORE, FLAME_MID, FLAME_OUTER } from './Fire';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
@@ -54,6 +55,8 @@ export interface ViewTarget {
 
 const REPULSE_COLOR = 0x5ef2ff;
 const SHATTER_COLOR = 0xff4d6d;
+/** The puff when a flame goes out. */
+const SMOKE_COLOR = 0x9a8fb5;
 const BADGE_RING = 0x1c1440;
 /** Half size (pixels) of the soft disc texture under the bodies. */
 const DISC_HALF = 64;
@@ -309,6 +312,39 @@ export class Renderer {
           if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(4 + 8 * k);
           break;
         }
+        case 'fire': {
+          const p = world.getPlayer(e.playerId);
+          const v = this.visuals.get(e.playerId);
+          const r = p ? p.radius : 20;
+          if (e.on) {
+            this.effects.ring(e.x, e.y, r, r * 2.6, 0.4, FLAME_MID, 4, 0.9);
+            this.effects.burst(e.x, e.y, 16, 260 + r * 3, 4, FLAME_CORE, 0.45);
+            if (v) v.jelly.pulse(1.2);
+            if (e.playerId === this.localId) this.addShake(3);
+          } else if (p) {
+            // The flame goes out in a puff of smoke.
+            this.effects.burst(p.x, p.y, 10, 120 + r * 2, 4, SMOKE_COLOR, 0.5);
+          }
+          break;
+        }
+        case 'burn': {
+          const target = world.getPlayer(e.targetId);
+          const r = target ? target.radius : 30;
+          this.effects.ring(e.x, e.y, 6, r * 1.6, 0.45, FLAME_OUTER, 5, 0.95);
+          this.effects.ring(e.x, e.y, 4, r * 0.9, 0.3, 0xffffff, 3, 0.8);
+          this.effects.burst(e.x, e.y, 26, 300 + r * 2, 5, FLAME_MID, 0.6);
+          this.effects.burst(e.x, e.y, 12, 200, 4, FLAME_CORE, 0.45);
+          const v = target ? this.visuals.get(target.id) : undefined;
+          if (v && target) {
+            const dx = target.x - e.x;
+            const dy = target.y - e.y;
+            const d = Math.sqrt(dx * dx + dy * dy) || 1;
+            v.jelly.kick(dx / d, dy / d, 2, 2);
+            v.jelly.flash = Math.max(v.jelly.flash, 0.6);
+          }
+          if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(7);
+          break;
+        }
         case 'spawn': {
           const p = world.getPlayer(e.playerId);
           if (p) {
@@ -367,6 +403,7 @@ export class Renderer {
     const sorted = this.sorted;
     sorted.length = 0;
     let ringCount = 0;
+    const otherRings = world.config.render.otherRings;
     let leader: Player | null = null;
     this.warpSources.length = 0;
     for (const p of world.players) {
@@ -375,7 +412,7 @@ export class Renderer {
       const y = p.prevY + (p.y - p.prevY) * alpha;
       const range = p.gravityRange;
       if (range > 0 && cam.circleVisible(x, y, range)) {
-        this.addRing(p, x, y, range, local, ratio, ringCount++);
+        if (otherRings || p.id === localId) this.addRing(p, x, y, range, local, ratio, ringCount++);
         if (this.warpSources.length < 24) {
           this.warpSources.push({
             x,
@@ -440,8 +477,8 @@ export class Renderer {
       const d = Math.sqrt(dx * dx + dy * dy);
       // 1 when the local player is inside the range, fading with distance.
       const relevance = Math.max(0.2, Math.min(1, 1 - (d - range) / (range * 1.2)));
-      // A stone cannot be absorbed: nothing is a threat to it.
-      if (p.mass >= local.mass * ratio && local.stoneTimer <= 0) {
+      // A stone or a blazing player cannot be absorbed: nothing is a threat to it.
+      if (p.mass >= local.mass * ratio && local.stoneTimer <= 0 && !local.blazing) {
         ring.color = cfg.render.threatColor;
         ring.width = 2;
         a = 0.1 + 0.3 * relevance;
@@ -509,6 +546,10 @@ export class Renderer {
     if (p.stoneTimer > 0) stoneTarget = p.stoneTimer < 1.5 && Math.sin(this.time * 16) > 0 ? 0.4 : 1;
     v.stone += (stoneTarget - v.stone) * (1 - Math.exp(-14 * dt));
     if (v.stone < 0.003) v.stone = 0;
+    v.blaze += ((p.blazing ? 1 : 0) - v.blaze) * (1 - Math.exp(-10 * dt));
+    if (v.blaze < 0.003) v.blaze = 0;
+    v.burn += ((p.burnTimer > 0 ? Math.min(1, p.burnTimer * 2) : 0) - v.burn) * (1 - Math.exp(-8 * dt));
+    if (v.burn < 0.003) v.burn = 0;
 
     // Contacts: other players and heavy neutral objects that touch this body
     // and cannot be absorbed (absorbable bodies overlap instead).
@@ -546,7 +587,7 @@ export class Renderer {
       const d2 = dx * dx + dy * dy;
       const ex = e.prevX + (e.x - e.prevX) * alpha;
       const ey = e.prevY + (e.y - e.prevY) * alpha;
-      if (p.mass < e.mass * ratio) {
+      if (!heavyEnoughFor(p, e, world.config)) {
         const rs = reach + e.radius;
         if (contactCount < 8 && d2 <= rs * rs) contactCount = this.pushContact(contactCount, ex, ey, e.radius);
         if ((e as Neutral).typeIndex !== FRAGMENT_TYPE || e.ownerId !== p.id) continue;
@@ -597,6 +638,8 @@ export class Renderer {
       glow.alpha = 0.5 + 0.12 * Math.sin(this.time * 3 + v.phase);
     }
 
+    this.drawFire(p, v, x, y, R, dt);
+
     // A stone has no goo necks.
     drawSlime(g, v, x, y, zoom, this.time + v.phase, leader, this.links, v.stone > 0.5 ? 0 : linkCount, this.sheen);
 
@@ -619,6 +662,53 @@ export class Renderer {
       g.moveTo(x + Math.cos(start) * r, y + Math.sin(start) * r)
         .arc(x, y, r, start, start + left * Math.PI * 2)
         .stroke({ width: 4 / zoom, color: SHATTER_COLOR, alpha: 0.85, cap: 'round' });
+    }
+  }
+
+  /**
+   * Fire mode on a body: the heat glow while it heats up, the flame comet
+   * while it blazes (with sparks behind it), and the flames of a burning body.
+   * Drawn before the body, so the body sits in the fire.
+   */
+  private drawFire(p: Player, v: SlimeVisual, x: number, y: number, R: number, dt: number): void {
+    const heat = p.blazing ? 1 : p.heat;
+    if (heat > 0.02 || v.blaze > 0) {
+      const glow = this.underSprite();
+      glow.position.set(x, y);
+      glow.scale.set((R * (1.5 + 0.5 * Math.max(heat, v.blaze))) / DISC_HALF);
+      glow.tint = FLAME_MID;
+      glow.alpha = 0.25 + 0.45 * Math.max(heat * 0.7, v.blaze);
+    }
+    const g = this.bodies;
+    const time = this.time + v.phase;
+    if (v.burn > 0) drawBurn(g, x, y, R, time, v.phase * 7, v.burn);
+    if (v.blaze > 0) {
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const dx = speed > 30 ? p.vx / speed : p.facingX;
+      const dy = speed > 30 ? p.vy / speed : p.facingY;
+      drawBlaze(g, x, y, R, dx, dy, time, v.blaze);
+      // Sparks fly off behind it.
+      if (this.camera.circleVisible(x, y, R * 3) && Math.random() < dt * 40) {
+        const side = (Math.random() - 0.5) * R * 1.4;
+        const back = 120 + Math.random() * 160;
+        this.effects.spark(
+          x - dx * R - dy * side,
+          y - dy * R + dx * side,
+          p.vx * 0.25 - dx * back + (Math.random() - 0.5) * 80,
+          p.vy * 0.25 - dy * back + (Math.random() - 0.5) * 80,
+          2 + Math.random() * 3,
+          Math.random() < 0.5 ? FLAME_CORE : FLAME_MID,
+          0.35 + Math.random() * 0.25,
+        );
+      }
+    } else if (heat > 0.35 && Math.random() < dt * 25 * heat) {
+      // Heating up: a few sparks come off the rim.
+      const a = Math.random() * Math.PI * 2;
+      this.effects.spark(x + Math.cos(a) * R, y + Math.sin(a) * R, Math.cos(a) * 90, Math.sin(a) * 90, 2 + 2 * heat, FLAME_MID, 0.3);
+    }
+    if (v.burn > 0.3 && this.camera.circleVisible(x, y, R * 2) && Math.random() < dt * 18) {
+      const a = Math.random() * Math.PI * 2;
+      this.effects.spark(x + Math.cos(a) * R * 1.1, y + Math.sin(a) * R * 1.1, Math.cos(a) * 140, Math.sin(a) * 140, 3, FLAME_OUTER, 0.45);
     }
   }
 

@@ -45,7 +45,7 @@ export class Screens {
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
       '<p class="help">Every player you absorb shatters you for 3 s, and others can steal your pieces. ' +
-      'A glowing stone makes you hard for 8 s: smash what you hit.</p>';
+      'Boost to top speed and you catch fire: nobody can absorb you, and you burn bigger players you hit.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
       : '';

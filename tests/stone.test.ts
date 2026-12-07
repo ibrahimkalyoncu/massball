@@ -3,11 +3,36 @@ import { Kind } from '../src/entities/Entity';
 import { isNeutral } from '../src/entities/Particle';
 import { playerMaxSpeed } from '../src/physics/MassModel';
 import { populateStoneItems, stoneHitFraction } from '../src/systems/StoneSystem';
+import type { GameConfig } from '../src/core/GameConfig';
 import { CENTER, testConfig, testWorld } from './helpers';
+
+/**
+ * Stone mode is off in the game for now. These tests switch it on, with the
+ * plain hit law and pieces that return (the free-pieces test switches that
+ * on). Neutral objects need the absorption ratio here, so a stone can meet a
+ * rock that it cannot absorb.
+ */
+function stoneEdit(c: GameConfig): void {
+  c.stone.enabled = true;
+  c.stone.freePieces = false;
+  c.stone.minMassShare = 0;
+  c.absorption.neutralRatio = c.absorption.ratio;
+}
+
+function stoneWorld(edit?: (c: GameConfig) => void) {
+  return testWorld((c) => {
+    stoneEdit(c);
+    edit?.(c);
+  });
+}
+
+function stoneConfig(): GameConfig {
+  return testConfig(stoneEdit);
+}
 
 /** A world with one stone item at (x, y). */
 function worldWithItem(x: number, y: number) {
-  const world = testWorld((c) => {
+  const world = stoneWorld((c) => {
     c.stone.itemCount = 1;
   });
   populateStoneItems(world);
@@ -22,7 +47,7 @@ function worldWithItem(x: number, y: number) {
  * Returns the broken share of the target.
  */
 function hitPlayer(ms: number, mt: number, speed: number): number {
-  const world = testWorld();
+  const world = stoneWorld();
   const target = world.createPlayer('target', true, mt, CENTER, CENTER);
   const stone = world.createPlayer('stone', true, ms, 0, CENTER);
   stone.stoneTimer = 5;
@@ -49,7 +74,7 @@ describe('stone mode', () => {
   });
 
   it('ends after its time', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const p = world.createPlayer('p', true, 300, CENTER, CENTER);
     p.stoneTimer = 0.5;
     for (let i = 0; i < 20; i++) world.step();
@@ -58,7 +83,7 @@ describe('stone mode', () => {
   });
 
   it('makes the player faster', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const p = world.createPlayer('p', true, 300, 1000, CENTER);
     p.stoneTimer = 10;
     p.command.moveX = 1;
@@ -69,7 +94,7 @@ describe('stone mode', () => {
   });
 
   it('cannot be absorbed', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const big = world.createPlayer('big', true, 5000, CENTER, CENTER);
     const stone = world.createPlayer('stone', true, 200, CENTER + 5, CENTER);
     stone.stoneTimer = 5;
@@ -79,7 +104,7 @@ describe('stone mode', () => {
   });
 
   it('does not shatter when it absorbs a player', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const stone = world.createPlayer('stone', true, 1000, CENTER, CENTER);
     stone.stoneTimer = 5;
     const prey = world.createPlayer('prey', true, 600, CENTER + 3, CENTER);
@@ -95,7 +120,7 @@ describe('stone mode', () => {
     const fast = hitPlayer(400, 1200, 1400);
     expect(slow).toBeGreaterThan(0);
     expect(fast).toBeGreaterThan(slow);
-    expect(fast).toBeLessThanOrEqual(testConfig().shatter.maxFraction + 1e-9);
+    expect(fast).toBeLessThanOrEqual(stoneConfig().shatter.maxFraction + 1e-9);
   });
 
   it('breaks a much heavier player less at the same speed', () => {
@@ -104,7 +129,7 @@ describe('stone mode', () => {
     expect(far).toBeGreaterThan(0);
     expect(far).toBeLessThan(near);
     // Same law as the formula.
-    expect(stoneHitFraction(400, 8000, 1100, testConfig())).toBeLessThan(stoneHitFraction(400, 800, 1100, testConfig()));
+    expect(stoneHitFraction(400, 8000, 1100, stoneConfig())).toBeLessThan(stoneHitFraction(400, 800, 1100, stoneConfig()));
   });
 
   it('breaks nothing in a slow touch', () => {
@@ -112,7 +137,7 @@ describe('stone mode', () => {
   });
 
   it('protects a broken player for a moment and does not break it again while it regroups', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const target = world.createPlayer('target', true, 900, CENTER, CENTER);
     const stone = world.createPlayer('stone', true, 800, 0, CENTER);
     stone.stoneTimer = 5;
@@ -135,7 +160,7 @@ describe('stone mode', () => {
   });
 
   it('breaks a heavy neutral object into food and keeps the total mass', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const rock = world.spawnNeutral(CENTER, CENTER, 3);
     world.flush();
     const stone = world.createPlayer('stone', true, 100, 0, CENTER);
@@ -155,7 +180,7 @@ describe('stone mode', () => {
   });
 
   it('does not break a heavy neutral object without stone mode', () => {
-    const world = testWorld();
+    const world = stoneWorld();
     const rock = world.spawnNeutral(CENTER, CENTER, 3);
     world.flush();
     const p = world.createPlayer('p', true, 100, 0, CENTER);
@@ -164,5 +189,24 @@ describe('stone mode', () => {
     world.step();
     expect(rock.alive).toBe(true);
     expect(rock.mass).toBe(world.config.neutrals.types[3].mass);
+  });
+
+  it('free pieces: the pieces fly away as food that the hit player cannot take back at once', () => {
+    const world = stoneWorld((c) => {
+      c.stone.freePieces = true;
+    });
+    const target = world.createPlayer('target', true, 1200, CENTER, CENTER);
+    const stone = world.createPlayer('stone', true, 400, 0, CENTER);
+    stone.stoneTimer = 5;
+    stone.setPosition(CENTER - target.radius - stone.radius + 2, CENTER);
+    stone.vx = 1400;
+    const total = world.totalMass();
+    world.step();
+    expect(target.mass).toBeLessThan(1200);
+    expect(target.regroupTimer).toBe(0);
+    const pieces = world.entities.filter((e) => isNeutral(e) && e.ownerId === target.id);
+    expect(pieces.length).toBeGreaterThanOrEqual(4);
+    for (const piece of pieces) expect(piece.ownerImmune).toBeGreaterThan(world.config.stone.freePieceImmune - 0.1);
+    expect(world.totalMass()).toBeCloseTo(total, 6);
   });
 });

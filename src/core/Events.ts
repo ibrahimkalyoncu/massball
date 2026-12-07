@@ -61,4 +61,8 @@ export type GameEvent =
       brokenMass: number;
       speed: number;
     }
+  /** A player catches fire (`on`, it is fast enough) or its flame goes out. */
+  | { type: 'fire'; playerId: number; x: number; y: number; on: boolean }
+  /** A blazing player set player `targetId` on fire at the contact point (x, y). */
+  | { type: 'burn'; playerId: number; targetId: number; x: number; y: number }
   | { type: 'spawn'; playerId: number };

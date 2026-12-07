@@ -137,7 +137,8 @@ body {
 
 .hud-level .bar,
 .hud-regroup .bar,
-.hud-stone .bar {
+.hud-stone .bar,
+.hud-fire .bar {
   position: relative;
   width: 96px;
   height: 8px;
@@ -149,7 +150,8 @@ body {
 
 .hud-level .fill,
 .hud-regroup .fill,
-.hud-stone .fill {
+.hud-stone .fill,
+.hud-fire .fill {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 3px;
@@ -181,6 +183,40 @@ body {
 
 .hud-stone .fill {
   background: linear-gradient(90deg, #8d8fa6, var(--gold));
+}
+
+.hud-fire {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffb14d;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.hud-fire.visible {
+  display: flex;
+}
+
+.hud-fire .fill {
+  background: linear-gradient(90deg, #ff4a1c, #ffe36b);
+}
+
+.hud-fire.blazing {
+  color: #ffe36b;
+  text-shadow: 0 0 8px rgba(255, 138, 61, 0.9);
+}
+
+.hud-fire.burning {
+  color: #ff6a2a;
+  animation: wobble 0.3s ease-in-out infinite alternate;
+}
+
+.hud-fire.burning .fill {
+  background: #ff4a1c;
 }
 
 .hud-stone.ending {

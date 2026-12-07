@@ -10,7 +10,7 @@ import type { PlayerCommand } from '../input/PlayerCommand';
  * JSON keeps the first version easy to debug. A binary encoding (for example
  * MessagePack or a custom layout) can replace it without changing the shapes.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Button bit flags in an input message. */
 export const Buttons = {
@@ -35,8 +35,13 @@ export interface PlayerState {
   vy: number;
   mass: number;
   level: number;
-  /** Bit 0 boosting, bit 1 regrouping after a shatter, bit 2 absorb-protected, bit 3 stone mode. */
+  /**
+   * Bit 0 boosting, bit 1 regrouping after a shatter, bit 2 absorb-protected,
+   * bit 3 stone mode, bit 4 blazing, bit 5 burning.
+   */
   flags: number;
+  /** Fire mode heat, 0..1 (two decimals). */
+  heat: number;
 }
 
 /** A stone item that can be taken (StoneSystem). */
@@ -99,6 +104,13 @@ export function snapshotPlayers(world: World): PlayerState[] {
     vy: Math.round(p.vy),
     mass: Math.round(p.mass * 100) / 100,
     level: p.compressionLevel,
-    flags: (p.boosting ? 1 : 0) | (p.regrouping ? 2 : 0) | (p.absorbProtected ? 4 : 0) | (p.stone ? 8 : 0),
+    flags:
+      (p.boosting ? 1 : 0) |
+      (p.regrouping ? 2 : 0) |
+      (p.absorbProtected ? 4 : 0) |
+      (p.stone ? 8 : 0) |
+      (p.blazing ? 16 : 0) |
+      (p.burning ? 32 : 0),
+    heat: Math.round(p.heat * 100) / 100,
   }));
 }

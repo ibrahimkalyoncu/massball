@@ -47,6 +47,15 @@ export class Player extends Entity {
   /** Seconds this player cannot be absorbed after a stone broke it. */
   hitProtection = 0;
 
+  /** Fire mode (FireSystem): heat 0..1 from speed; at 1 the player blazes. */
+  heat = 0;
+  blazing = false;
+  /** Seconds this player still burns, and seconds until it can catch fire again. */
+  burnTimer = 0;
+  burnImmune = 0;
+  /** Burned mass that is not yet released as an ember. */
+  burnDebt = 0;
+
   /** Values the movement system computes once per tick. */
   maxSpeed = 0;
   drag = 0;
@@ -76,9 +85,20 @@ export class Player extends Entity {
     return this.stoneTimer > 0;
   }
 
+  /** True while the player is on fire and loses mass. */
+  get burning(): boolean {
+    return this.burnTimer > 0;
+  }
+
   /** True while the player cannot be absorbed. */
   get absorbProtected(): boolean {
-    return this.spawnProtection > 0 || this.repulseProtection > 0 || this.stoneTimer > 0 || this.hitProtection > 0;
+    return (
+      this.spawnProtection > 0 ||
+      this.repulseProtection > 0 ||
+      this.stoneTimer > 0 ||
+      this.hitProtection > 0 ||
+      this.blazing
+    );
   }
 }
 

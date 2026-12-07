@@ -23,6 +23,9 @@ export class Hud {
   private readonly regroupFillEl: HTMLElement;
   private readonly stoneEl: HTMLElement;
   private readonly stoneFillEl: HTMLElement;
+  private readonly fireEl: HTMLElement;
+  private readonly fireLabelEl: HTMLElement;
+  private readonly fireFillEl: HTMLElement;
   private readonly boardEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly debugEl: HTMLElement;
@@ -43,6 +46,7 @@ export class Hud {
         </div>
         <div class="hud-regroup"><span>Regrouping</span><span class="bar"><span class="fill"></span></span></div>
         <div class="hud-stone"><span>Stone</span><span class="bar"><span class="fill"></span></span></div>
+        <div class="hud-fire"><span class="label">Heat</span><span class="bar"><span class="fill"></span></span></div>
       </div>
       <ol class="hud-board"></ol>
       <div class="hud-toast"></div>
@@ -62,6 +66,9 @@ export class Hud {
     this.regroupFillEl = q('.hud-regroup .fill');
     this.stoneEl = q('.hud-stone');
     this.stoneFillEl = q('.hud-stone .fill');
+    this.fireEl = q('.hud-fire');
+    this.fireLabelEl = q('.hud-fire .label');
+    this.fireFillEl = q('.hud-fire .fill');
     this.boardEl = q('.hud-board');
     this.toastEl = q('.hud-toast');
     this.debugEl = q('.hud-debug');
@@ -97,9 +104,11 @@ export class Hud {
       if (stone) {
         this.stoneFillEl.style.width = `${(Math.min(1, local.stoneTimer / cfg.stone.duration) * 100).toFixed(1)}%`;
       }
+      this.updateFire(local);
     } else {
       this.regroupEl.classList.remove('visible');
       this.stoneEl.classList.remove('visible');
+      this.fireEl.classList.remove('visible');
     }
 
     this.boardTimer -= dt;
@@ -112,6 +121,20 @@ export class Hud {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.classList.remove('visible');
     }
+  }
+
+  /** Fire mode: the heat while it builds up, the flame, or the burn time when another player set it on fire. */
+  private updateFire(local: Player): void {
+    const burning = local.burnTimer > 0;
+    const show = burning || local.blazing || local.heat > 0.05;
+    this.fireEl.classList.toggle('visible', show);
+    if (!show) return;
+    this.fireEl.classList.toggle('burning', burning);
+    this.fireEl.classList.toggle('blazing', !burning && local.blazing);
+    const label = burning ? 'Burning' : local.blazing ? 'On fire' : 'Heat';
+    if (this.fireLabelEl.textContent !== label) this.fireLabelEl.textContent = label;
+    const share = burning ? Math.min(1, local.burnTimer / this.cfg.fire.burnTime) : local.heat;
+    this.fireFillEl.style.width = `${(share * 100).toFixed(1)}%`;
   }
 
   private renderBoard(world: World, local: Player | null): void {

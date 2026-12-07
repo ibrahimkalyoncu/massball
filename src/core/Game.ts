@@ -51,6 +51,8 @@ export class Game {
   private readonly arenaTransport: LocalTransport;
   private readonly bots: BotManager;
   private tutorial: TutorialScript | null = null;
+  /** How many times the fire rule was shown in a toast. */
+  private fireHints = 0;
   private readonly tutorialOverlay: TutorialOverlay;
   private readonly renderer: Renderer;
   private readonly hud: Hud;
@@ -371,6 +373,22 @@ export class Game {
           if (e.playerId === id && e.targetKind === Kind.Player) {
             const target = this.world.getPlayer(e.targetId);
             this.hud.toast(`Smashed ${target ? target.name : 'a player'}: ${formatMass(e.brokenMass)} broke off`, 1.6, 'good');
+          }
+          break;
+        case 'fire':
+          // The rule shows the first few times only; the flame itself says the rest.
+          if (e.playerId === id && e.on && this.fireHints < 3) {
+            this.fireHints++;
+            this.hud.toast('On fire! Nobody can absorb you. Hit a bigger player to burn it', 2.4, 'level');
+          }
+          break;
+        case 'burn':
+          if (e.playerId === id) {
+            const target = this.world.getPlayer(e.targetId);
+            this.hud.toast(`You set ${target ? target.name : 'a player'} on fire`, 1.6, 'good');
+          } else if (e.targetId === id) {
+            const source = this.world.getPlayer(e.playerId);
+            this.hud.toast(`${source ? source.name : 'A player'} set you on fire!`, 1.8, 'bad');
           }
           break;
         case 'regroup':

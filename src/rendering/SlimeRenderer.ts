@@ -11,6 +11,8 @@ const PUPIL = 0x1a1030;
 const TAU = Math.PI * 2;
 /** Stone mode: the body color moves toward this gray. */
 export const STONE_COLOR = 0x8d8fa6;
+/** A burning body glows toward this color. */
+const BURN_TINT = 0xff6a2a;
 
 /**
  * Presentation state of one player: the jelly outline and the face. It reads
@@ -39,6 +41,9 @@ export class SlimeVisual {
   dizzy = 0;
   /** 0..1: stone mode (smoothed; it flickers when the stone time runs out). */
   stone = 0;
+  /** 0..1: blazing (fire mode), and burning after a blazing player touched it (smoothed). */
+  blaze = 0;
+  burn = 0;
   private blinkWait: number;
   private blinkLeft = 0;
 
@@ -148,7 +153,8 @@ export function drawSlime(
   const R = jelly.radius;
   const sr = R * zoom;
   const stone = v.stone;
-  const color = stone > 0 ? lerpColor(v.color, STONE_COLOR, 0.6 * stone) : v.color;
+  let color = stone > 0 ? lerpColor(v.color, STONE_COLOR, 0.6 * stone) : v.color;
+  if (v.burn > 0) color = lerpColor(color, BURN_TINT, (0.3 + 0.1 * Math.sin(time * 11)) * v.burn);
   let base = color;
   if (jelly.flash > 0) base = lerpColor(base, 0xffffff, jelly.flash * 0.8);
   const rim = darken(color, 0.3 + 0.12 * stone);
