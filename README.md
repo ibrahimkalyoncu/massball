@@ -24,7 +24,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, radii). |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`. |
 
-URL options for testing on a device: `?debug` (performance line), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massball` with the world for the browser console), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 

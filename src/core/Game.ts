@@ -93,6 +93,10 @@ export class Game {
     );
 
     this.world.killListeners.push((victim, killer) => this.onKill(victim, killer));
+    if (options.debug) {
+      // Inspection from the browser console on a test device (?debug only).
+      (window as unknown as { massball: unknown }).massball = { world: this.world, game: this };
+    }
     this.world.profiler = (_phase, ms) => {
       this.tickSimMs += ms;
     };
