@@ -36,6 +36,8 @@ export class Screens {
   private onLevels: (() => void) | null = null;
   private onMode: (() => void) | null = null;
   private onMenu: (() => void) | null = null;
+  private onSound: (() => void) | null = null;
+  private onVibrate: (() => void) | null = null;
   private online = false;
   private busy = false;
 
@@ -61,9 +63,11 @@ export class Screens {
         </form>
         <p class="online-status" hidden></p>
         <div class="start-buttons">
-          <button class="howto tutorial" type="button">How to play</button>
+          <button class="howto learn" type="button">How to play</button>
           <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
           <button class="howto levels" type="button" aria-pressed="true">Levels: On</button>
+          <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
+          <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
         </div>
         ${controls}
         ${rule}
@@ -90,9 +94,35 @@ export class Screens {
       e.preventDefault();
       this.play();
     });
-    this.start.querySelector('.tutorial')?.addEventListener('click', () => this.onTutorial?.());
+    this.start.querySelector('.learn')?.addEventListener('click', () => this.onTutorial?.());
     this.start.querySelector('.levels')?.addEventListener('click', () => this.onLevels?.());
     this.start.querySelector('.mode')?.addEventListener('click', () => this.onMode?.());
+    this.start.querySelector('.sound')?.addEventListener('click', () => this.onSound?.());
+    this.start.querySelector('.vibrate')?.addEventListener('click', () => this.onVibrate?.());
+  }
+
+  setSoundHandler(handler: () => void): void {
+    this.onSound = handler;
+  }
+
+  /** Shows the vibration switch (only on devices that can vibrate). */
+  setVibrateHandler(handler: () => void): void {
+    this.onVibrate = handler;
+    const button = this.start.querySelector<HTMLButtonElement>('.vibrate');
+    if (button) button.hidden = false;
+  }
+
+  /** Shows the state of the sound and vibration switches. */
+  setFeedback(sound: boolean, vibrate: boolean): void {
+    this.setSwitch('.sound', 'Sound', sound);
+    this.setSwitch('.vibrate', 'Vibrate', vibrate);
+  }
+
+  private setSwitch(selector: string, label: string, on: boolean): void {
+    const button = this.start.querySelector<HTMLButtonElement>(selector);
+    if (!button) return;
+    button.textContent = `${label}: ${on ? 'On' : 'Off'}`;
+    button.setAttribute('aria-pressed', String(on));
   }
 
   setLevelsHandler(handler: () => void): void {

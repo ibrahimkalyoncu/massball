@@ -728,11 +728,14 @@ body {
 
 .start-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: 0 8px;
 }
 
-.howto.levels[aria-pressed='false'] {
+.howto.levels[aria-pressed='false'],
+.howto.sound[aria-pressed='false'],
+.howto.vibrate[aria-pressed='false'] {
   border-color: rgba(255, 200, 80, 0.7);
   color: #ffd36b;
 }

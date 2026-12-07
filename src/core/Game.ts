@@ -1,4 +1,6 @@
 import { BotManager } from '../ai/BotController';
+import { FeedbackPlanner, type LocalView } from '../audio/FeedbackPlanner';
+import { Sound } from '../audio/Sound';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
@@ -112,6 +114,15 @@ export class Game {
   private readonly controls: HTMLElement;
   private readonly options: GameOptions;
   private readonly touch: boolean;
+  private readonly sound = new Sound();
+  private readonly feedback = new FeedbackPlanner();
+  private readonly feedbackView: LocalView = {
+    id: -1,
+    mass: 0,
+    visible: (x, y, r) => this.renderer.camera.circleVisible(x, y, r, 40),
+  };
+  /** The boost state of the last frame: a new boost makes a whoosh. */
+  private wasBoosting = false;
   /** The multiplayer server, or null (solo only). */
   private readonly server: string | null;
   private online: OnlineSession | null = null;
@@ -212,6 +223,9 @@ export class Game {
     if (this.server) this.screens.setModeHandler(() => this.setOnlineMode(!this.onlineMode));
     this.screens.setOnline(this.onlineMode);
     this.screens.setMenuHandler(() => this.toMenu());
+    this.screens.setSoundHandler(() => this.setSound(!this.sound.soundOn));
+    if (this.sound.canVibrate) this.screens.setVibrateHandler(() => this.setVibrate(!this.sound.vibrateOn));
+    this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
     this.tutorialOverlay.setHandlers(
       () => this.endTutorial(),
       () => this.endTutorial(),
@@ -224,6 +238,7 @@ export class Game {
     }
 
     document.addEventListener('visibilitychange', () => {
+      this.sound.setHidden(document.hidden);
       if (document.hidden) {
         this.loop.stop();
         this.input.reset();
@@ -240,6 +255,11 @@ export class Game {
     updateOrientation();
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Backquote') this.debug = !this.debug;
+      // M: sound on or off (not while the player types a name).
+      if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+        this.setSound(!this.sound.soundOn);
+        if (this.state === 'playing' || this.state === 'tutorial') this.hud.toast(this.sound.soundOn ? 'Sound on' : 'Sound off', 1.2);
+      }
     });
 
     this.loop.start();
@@ -416,6 +436,16 @@ export class Game {
     if (reason) this.hud.toast(reason, 2.6, 'bad');
   }
 
+  private setSound(on: boolean): void {
+    this.sound.setSound(on);
+    this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
+  }
+
+  private setVibrate(on: boolean): void {
+    this.sound.setVibrate(on);
+    this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
+  }
+
   /** Turns the compression levels on or off in the running arena (start screen switch). */
   private setLevels(on: boolean): void {
     this.cfg.compression.enabled = on;
@@ -446,6 +476,7 @@ export class Game {
 
   /** The local player died: spectate the killer, then show the death screen. */
   private died(info: DeathInfo, killerId: number): void {
+    this.sound.play(this.feedback.death());
     this.deathInfo = info;
     this.deathTimer = 1.1;
     this.spectateId = killerId;
@@ -524,6 +555,7 @@ export class Game {
 
     const effAlpha = this.orientationPaused ? 1 : alpha;
     const local = world.getPlayer(this.localId) ?? null;
+    this.playFeedback(events, local);
     this.updateView(local, effAlpha);
 
     const t0 = performance.now();
@@ -551,6 +583,21 @@ export class Game {
     } else {
       this.hud.setDebug(null);
     }
+  }
+
+  /** Sounds and vibration for the events of the frame. The arena behind the start screen is silent. */
+  private playFeedback(events: readonly GameEvent[], local: Player | null): void {
+    if (this.state === 'menu') {
+      this.wasBoosting = false;
+      return;
+    }
+    const view = this.feedbackView;
+    view.id = local ? local.id : -1;
+    view.mass = local ? local.mass : 0;
+    this.sound.play(this.feedback.plan(events, view, performance.now() / 1000));
+    const boosting = local !== null && local.boosting;
+    if (boosting && !this.wasBoosting) this.sound.play(this.feedback.boost());
+    this.wasBoosting = boosting;
   }
 
   private updateView(local: Player | null, alpha: number): void {

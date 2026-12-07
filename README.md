@@ -37,6 +37,7 @@ URL options for testing on a device: `?debug` (performance line, and `window.mas
 | Move | Left thumb: floating 360° joystick | Mouse (move toward the pointer), WASD or arrow keys |
 | Boost (hold) | Large right button | Space, Shift or left mouse button |
 | Repulsion | Push | E or right mouse button |
+| Sound on or off | **Sound** on the start screen | M, or **Sound** on the start screen |
 
 There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
 
@@ -127,6 +128,7 @@ src/
   networking/  Protocol (messages, binary snapshots), Room (server arena, shared with the tests), OnlineSession (WebSocket client),
                RemoteWorld (client copy of the server arena, interpolation), LocalTransport (solo), ServerAddress, Bytes
   tutorial/    TutorialScript (lessons, Snack, Big and Giant, progress; no DOM)
+  audio/       Sound (Web Audio sounds made in code, vibration), FeedbackPlanner (events to sounds; no DOM)
   ui/          Hud, Screens, TutorialOverlay (lesson card, target ring, edge arrow)
   pwa/         registerSW, sw.template.js
 tests/         unit tests
@@ -162,6 +164,17 @@ The players are slimes on a dark, colorful arena:
 - **Arena.** A tiled backdrop that moves slower than the world (parallax), glowing food in candy colors, a neon wall, short screen shakes for your own hits.
 
 Everything is drawn with PixiJS Graphics, sprites and particles; there are no image files. Small bodies on screen get fewer details.
+
+### Sound and vibration
+
+Every sound is made in code with the Web Audio API (oscillators and filtered noise), so there are no audio files (`audio/Sound.ts`). `audio/FeedbackPlanner.ts` turns the events of a frame into sounds and a vibration:
+
+- **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, glass for shatter, a rising chord for a new level, and a fall when you die.
+- **What other players do** plays at 30% volume, and only on the screen. Their food makes no sound. The arena behind the start screen is silent.
+- **Vibration** (Android phones only: iPhone browsers cannot vibrate) comes only for your own events. A hit you take vibrates longer than a hit you give.
+- Low sounds also have a higher layer, because phone speakers do not play deep tones.
+
+The start screen has a **Sound** switch and, on phones that can vibrate, a **Vibrate** switch. Both are saved. Browsers start audio only after the first tap or key press. On an iPhone, the silent switch also mutes the game.
 
 ## Performance
 
