@@ -43,4 +43,22 @@ export type GameEvent =
       lost: number;
     }
   | { type: 'repulse'; playerId: number; x: number; y: number; radius: number }
+  /** Stone mode starts (`on`, the player took an item) or ends. */
+  | { type: 'stone'; playerId: number; x: number; y: number; on: boolean }
+  /**
+   * A stone player broke pieces off a body: a player (`targetKind` player) or
+   * a neutral object. (nx, ny) points from the stone to the body.
+   */
+  | {
+      type: 'smash';
+      playerId: number;
+      targetId: number;
+      targetKind: Kind;
+      x: number;
+      y: number;
+      nx: number;
+      ny: number;
+      brokenMass: number;
+      speed: number;
+    }
   | { type: 'spawn'; playerId: number };

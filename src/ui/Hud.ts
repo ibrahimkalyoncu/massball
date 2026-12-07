@@ -21,6 +21,8 @@ export class Hud {
   private readonly nextEl: HTMLElement;
   private readonly regroupEl: HTMLElement;
   private readonly regroupFillEl: HTMLElement;
+  private readonly stoneEl: HTMLElement;
+  private readonly stoneFillEl: HTMLElement;
   private readonly boardEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly debugEl: HTMLElement;
@@ -40,6 +42,7 @@ export class Hud {
           <span class="next"></span>
         </div>
         <div class="hud-regroup"><span>Regrouping</span><span class="bar"><span class="fill"></span></span></div>
+        <div class="hud-stone"><span>Stone</span><span class="bar"><span class="fill"></span></span></div>
       </div>
       <ol class="hud-board"></ol>
       <div class="hud-toast"></div>
@@ -57,6 +60,8 @@ export class Hud {
     this.nextEl = q('.hud-level .next');
     this.regroupEl = q('.hud-regroup');
     this.regroupFillEl = q('.hud-regroup .fill');
+    this.stoneEl = q('.hud-stone');
+    this.stoneFillEl = q('.hud-stone .fill');
     this.boardEl = q('.hud-board');
     this.toastEl = q('.hud-toast');
     this.debugEl = q('.hud-debug');
@@ -86,8 +91,15 @@ export class Hud {
       if (regrouping) {
         this.regroupFillEl.style.width = `${((local.regroupTimer / cfg.shatter.regroupTime) * 100).toFixed(1)}%`;
       }
+      const stone = local.stoneTimer > 0;
+      this.stoneEl.classList.toggle('visible', stone);
+      this.stoneEl.classList.toggle('ending', stone && local.stoneTimer < 1.5);
+      if (stone) {
+        this.stoneFillEl.style.width = `${(Math.min(1, local.stoneTimer / cfg.stone.duration) * 100).toFixed(1)}%`;
+      }
     } else {
       this.regroupEl.classList.remove('visible');
+      this.stoneEl.classList.remove('visible');
     }
 
     this.boardTimer -= dt;

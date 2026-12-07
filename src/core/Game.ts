@@ -1,4 +1,5 @@
 import { BotManager } from '../ai/BotController';
+import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
 import { createCommand } from '../input/PlayerCommand';
@@ -361,6 +362,15 @@ export class Game {
         case 'shatter':
           if (e.playerId === id) {
             this.hud.toast(`Shattered: ${Math.round(e.fraction * 100)}% broke off. Pieces return in ${this.cfg.shatter.regroupTime} s`, 2.2, 'bad');
+          }
+          break;
+        case 'stone':
+          if (e.playerId === id && e.on) this.hud.toast('Stone mode! Smash what you cannot eat', 2.2, 'level');
+          break;
+        case 'smash':
+          if (e.playerId === id && e.targetKind === Kind.Player) {
+            const target = this.world.getPlayer(e.targetId);
+            this.hud.toast(`Smashed ${target ? target.name : 'a player'}: ${formatMass(e.brokenMass)} broke off`, 1.6, 'good');
           }
           break;
         case 'regroup':

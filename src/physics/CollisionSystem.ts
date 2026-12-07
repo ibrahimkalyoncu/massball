@@ -91,7 +91,7 @@ export function resolveCollisions(world: World): void {
     const count = world.hash.query(a.x, a.y, a.radius + 70, neighbors);
     for (let k = 0; k < count; k++) {
       const n = entities[neighbors[k]];
-      if (n.kind !== Kind.Neutral) continue;
+      if (n.kind !== Kind.Neutral || !n.alive) continue;
       if (a.mass >= n.mass * ratio) continue;
       if (n.ownerId === a.id && n.ownerImmune > 0) continue;
       separate(a, n);

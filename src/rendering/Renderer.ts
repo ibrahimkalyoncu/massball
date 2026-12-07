@@ -16,7 +16,8 @@ import { Effects } from './Effects';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
-import { drawDroplet, drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual, type GooLink } from './SlimeRenderer';
+import { drawDroplet, drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual, STONE_COLOR, type GooLink } from './SlimeRenderer';
+import { drawStoneItem, STONE_GLOW } from './StoneItems';
 import { createSheenTexture, createSoftDiscTexture } from './Textures';
 
 interface PlayerGhost {
@@ -92,6 +93,10 @@ export class Renderer {
   private readonly sheen: Texture;
   /** Eyes of the shatter pieces. */
   private readonly pieceFaces = new Graphics();
+  /** Stone items. */
+  private readonly items = new Graphics();
+  /** Last seen appearance count of each stone item slot (effect for a new item). */
+  private itemSerials: number[] = [];
   private readonly bodies = new Graphics();
   private readonly effects = new Effects();
   /** Level badges (screen space). */
@@ -146,6 +151,7 @@ export class Renderer {
       this.under,
       this.neutrals.container,
       this.pieceFaces,
+      this.items,
       this.bodies,
       this.effects.graphics,
     );
@@ -271,6 +277,38 @@ export class Renderer {
           if (e.playerId === this.localId) this.addShake(3);
           break;
         }
+        case 'stone': {
+          const p = world.getPlayer(e.playerId);
+          const v = this.visuals.get(e.playerId);
+          const r = p ? p.radius : 20;
+          if (e.on) {
+            this.effects.ring(e.x, e.y, 8, r * 3.2, 0.5, STONE_GLOW, 4, 0.9);
+            this.effects.burst(e.x, e.y, 16, 320, 4, STONE_GLOW, 0.5);
+            if (v) {
+              v.jelly.pulse(1.4);
+              v.jelly.flash = 0.8;
+            }
+            if (e.playerId === this.localId) this.addShake(4);
+          } else if (p) {
+            // The stone crumbles off.
+            this.effects.burst(p.x, p.y, 18, 180 + r * 3, 4, STONE_COLOR, 0.55);
+            if (v) v.jelly.pulse(1.2);
+          }
+          break;
+        }
+        case 'smash': {
+          const p = world.getPlayer(e.playerId);
+          const r = p ? p.radius : 20;
+          const cx = (p ? p.x : e.x) + e.nx * r;
+          const cy = (p ? p.y : e.y) + e.ny * r;
+          const k = Math.min(1, e.brokenMass / Math.max(50, p ? p.mass : 100));
+          this.effects.burst(cx, cy, 12 + Math.round(18 * k), 240 + e.speed * 0.3, 5, STONE_COLOR, 0.5);
+          this.effects.ring(cx, cy, 4, r * (1.2 + 1.8 * k), 0.35, 0xffffff, 3, 0.8);
+          const v = this.visuals.get(e.playerId);
+          if (v) v.jelly.kick(e.nx, e.ny, -1.6, 2);
+          if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(4 + 8 * k);
+          break;
+        }
         case 'spawn': {
           const p = world.getPlayer(e.playerId);
           if (p) {
@@ -291,6 +329,7 @@ export class Renderer {
    */
   clearWorldState(): void {
     this.visuals.clear();
+    this.itemSerials = [];
     this.ghosts = [];
     this.drips.length = 0;
     this.neutrals.clearGhosts();
@@ -359,6 +398,7 @@ export class Renderer {
       return p ? { x: p.prevX + (p.x - p.prevX) * alpha, y: p.prevY + (p.y - p.prevY) * alpha } : null;
     });
     this.drawPieceFaces(world, alpha);
+    this.drawItems(world);
 
     // Player bodies.
     this.bodies.clear();
@@ -400,7 +440,8 @@ export class Renderer {
       const d = Math.sqrt(dx * dx + dy * dy);
       // 1 when the local player is inside the range, fading with distance.
       const relevance = Math.max(0.2, Math.min(1, 1 - (d - range) / (range * 1.2)));
-      if (p.mass >= local.mass * ratio) {
+      // A stone cannot be absorbed: nothing is a threat to it.
+      if (p.mass >= local.mass * ratio && local.stoneTimer <= 0) {
         ring.color = cfg.render.threatColor;
         ring.width = 2;
         a = 0.1 + 0.3 * relevance;
@@ -463,6 +504,11 @@ export class Renderer {
       this.visuals.set(p.id, v);
     }
     v.color = p.color;
+    // Stone mode, flickering in its last 1.5 s.
+    let stoneTarget = 0;
+    if (p.stoneTimer > 0) stoneTarget = p.stoneTimer < 1.5 && Math.sin(this.time * 16) > 0 ? 0.4 : 1;
+    v.stone += (stoneTarget - v.stone) * (1 - Math.exp(-14 * dt));
+    if (v.stone < 0.003) v.stone = 0;
 
     // Contacts: other players and heavy neutral objects that touch this body
     // and cannot be absorbed (absorbable bodies overlap instead).
@@ -526,6 +572,7 @@ export class Renderer {
       boosting: p.boosting,
       contacts: this.contacts,
       contactCount,
+      stone: v.stone,
     };
     v.jelly.update(dt, input);
     const fear = this.fearOf(world, p, ratio);
@@ -533,7 +580,7 @@ export class Renderer {
 
     const R = v.jelly.radius;
     const zoom = cam.zoom;
-    this.spawnDrip(p, v, x, y, dt, referenceSpeed, R * zoom);
+    if (v.stone < 0.5) this.spawnDrip(p, v, x, y, dt, referenceSpeed, R * zoom);
     // Seen from above: a glow in the body color around it (no shadow), and the
     // glow of the compression level.
     const halo = this.underSprite();
@@ -550,7 +597,8 @@ export class Renderer {
       glow.alpha = 0.5 + 0.12 * Math.sin(this.time * 3 + v.phase);
     }
 
-    drawSlime(g, v, x, y, zoom, this.time + v.phase, leader, this.links, linkCount, this.sheen);
+    // A stone has no goo necks.
+    drawSlime(g, v, x, y, zoom, this.time + v.phase, leader, this.links, v.stone > 0.5 ? 0 : linkCount, this.sheen);
 
     if (p.spawnProtection > 0) {
       // A soap bubble around a new player.
@@ -571,6 +619,27 @@ export class Renderer {
       g.moveTo(x + Math.cos(start) * r, y + Math.sin(start) * r)
         .arc(x, y, r, start, start + left * Math.PI * 2)
         .stroke({ width: 4 / zoom, color: SHATTER_COLOR, alpha: 0.85, cap: 'round' });
+    }
+  }
+
+  /** The stone items in the view, and a ring where a new one appears. */
+  private drawItems(world: World): void {
+    const g = this.items;
+    g.clear();
+    const cam = this.camera;
+    const r = this.cfg.stone.itemRadius;
+    const items = world.stoneItems;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const seen = this.itemSerials[i];
+      if (seen !== item.serial) {
+        if (seen !== undefined && item.active && cam.circleVisible(item.x, item.y, r * 3)) {
+          this.effects.ring(item.x, item.y, r * 0.4, r * 3, 0.6, STONE_GLOW, 3, 0.8);
+        }
+        this.itemSerials[i] = item.serial;
+      }
+      if (!item.active || !cam.circleVisible(item.x, item.y, r * 2.5)) continue;
+      drawStoneItem(g, item.x, item.y, r, this.time, i);
     }
   }
 

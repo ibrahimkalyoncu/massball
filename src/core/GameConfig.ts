@@ -218,6 +218,40 @@ export interface GameConfig {
     recoil: number;
     protectionTime: number;
   };
+  /**
+   * Stone mode: a player that takes a stone item is hard for a while. It is
+   * faster, nobody can absorb it, it does not shatter when it absorbs, and a
+   * hit on a body it cannot absorb breaks pieces off that body.
+   */
+  stone: {
+    /** Stone items in the arena at the same time (0 = no stone mode). */
+    itemCount: number;
+    /** Seconds until a taken item appears again at another place. */
+    respawnDelay: number;
+    /** Pickup radius of an item. */
+    itemRadius: number;
+    /** Seconds of stone mode per item. Another item adds time, up to maxTime. */
+    duration: number;
+    maxTime: number;
+    /** Top speed multiplier while stone. */
+    speedMultiplier: number;
+    /**
+     * Impact energy per unit of target mass that breaks the whole target:
+     * broken share = 0.5 * v² * ms / (ms + mt) / criticalEnergy.
+     */
+    criticalEnergy: number;
+    /** Hits slower than this (closing speed along the contact normal) break nothing. */
+    minHitSpeed: number;
+    /** Seconds a player that a stone broke cannot be absorbed, so a hit never kills at once. */
+    hitProtection: number;
+    /** Neutral objects at least this heavy break when a stone hits them. */
+    minBreakMass: number;
+    /** Mass of one food piece of a broken neutral object, and the most pieces of one hit. */
+    pieceMass: number;
+    maxPieces: number;
+    /** Scatter speed of the pieces of a broken neutral object. */
+    pieceSpeed: number;
+  };
   spawn: {
     protectionTime: number;
     candidateCount: number;
@@ -389,6 +423,21 @@ export function createConfig(): GameConfig {
       impulse: 1200,
       recoil: 0.6,
       protectionTime: 1.5,
+    },
+    stone: {
+      itemCount: 6,
+      respawnDelay: 12,
+      itemRadius: 26,
+      duration: 8,
+      maxTime: 14,
+      speedMultiplier: 1.3,
+      criticalEnergy: 600000,
+      minHitSpeed: 160,
+      hitProtection: 0.6,
+      minBreakMass: 50,
+      pieceMass: 8,
+      maxPieces: 14,
+      pieceSpeed: 260,
     },
     spawn: {
       protectionTime: 3,

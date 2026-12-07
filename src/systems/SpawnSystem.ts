@@ -1,7 +1,8 @@
 import type { World } from '../core/World';
 import { gravityRange } from '../physics/MassModel';
+import { populateStoneItems } from './StoneSystem';
 
-/** Fills the arena with the configured neutral objects. */
+/** Fills the arena with the configured neutral objects and the stone items. */
 export function populateArena(world: World): void {
   const cfg = world.config;
   cfg.neutrals.types.forEach((type, typeIndex) => {
@@ -9,6 +10,7 @@ export function populateArena(world: World): void {
       spawnNaturalNeutral(world, typeIndex);
     }
   });
+  populateStoneItems(world);
   world.flush();
 }
 

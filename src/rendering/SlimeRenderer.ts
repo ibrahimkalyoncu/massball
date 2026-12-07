@@ -9,6 +9,8 @@ export const PATTERN_COUNT = 4;
 
 const PUPIL = 0x1a1030;
 const TAU = Math.PI * 2;
+/** Stone mode: the body color moves toward this gray. */
+export const STONE_COLOR = 0x8d8fa6;
 
 /**
  * Presentation state of one player: the jelly outline and the face. It reads
@@ -35,6 +37,8 @@ export class SlimeVisual {
   eat = 0;
   /** 0..1: shattered and dizzy. */
   dizzy = 0;
+  /** 0..1: stone mode (smoothed; it flickers when the stone time runs out). */
+  stone = 0;
   private blinkWait: number;
   private blinkLeft = 0;
 
@@ -143,9 +147,11 @@ export function drawSlime(
   const jelly = v.jelly;
   const R = jelly.radius;
   const sr = R * zoom;
-  let base = v.color;
+  const stone = v.stone;
+  const color = stone > 0 ? lerpColor(v.color, STONE_COLOR, 0.6 * stone) : v.color;
+  let base = color;
   if (jelly.flash > 0) base = lerpColor(base, 0xffffff, jelly.flash * 0.8);
-  const rim = darken(v.color, 0.3);
+  const rim = darken(color, 0.3 + 0.12 * stone);
   const fine = sr >= 24;
 
   // Necks in the rim color, under the body.
@@ -175,7 +181,9 @@ export function drawSlime(
     g.fill({ color: lighten(base, 0.45), alpha: 0.35 });
   }
 
-  if (sheen && sr >= 12) {
+  if (stone > 0.02 && sr >= 9) drawStoneSurface(g, v, x, y, R, zoom, base, stone);
+
+  if (sheen && sr >= 12 && stone < 0.98) {
     // Wet surface: the sheen tile in world space, moving with the body and
     // flowing slowly over it.
     const tile = R * SHEEN_TILE;
@@ -183,7 +191,7 @@ export function drawSlime(
     const flow = ((time * SHEEN_FLOW) % 1) * tile;
     v.sheenMatrix.set(k, 0, 0, k, x - flow + v.phase * tile, y + v.phase * tile * 0.6);
     jelly.tracePath(g, x, y, 0.92, fine);
-    g.fill({ texture: sheen, matrix: v.sheenMatrix, textureSpace: 'global', alpha: 0.6 });
+    g.fill({ texture: sheen, matrix: v.sheenMatrix, textureSpace: 'global', alpha: 0.6 * (1 - stone) });
   }
 
   if (sr >= 14) {
@@ -210,12 +218,74 @@ export function drawSlime(
   const he = jelly.edge(ha) * R * 0.58;
   const hx = x + Math.cos(ha) * he;
   const hy = y + Math.sin(ha) * he;
-  g.ellipse(hx, hy, R * 0.2, R * 0.11).fill({ color: 0xffffff, alpha: 0.55 });
-  g.circle(hx + R * 0.25, hy - R * 0.05, R * 0.05).fill({ color: 0xffffff, alpha: 0.8 });
+  const gloss = 1 - 0.75 * stone;
+  g.ellipse(hx, hy, R * 0.2, R * 0.11).fill({ color: 0xffffff, alpha: 0.55 * gloss });
+  g.circle(hx + R * 0.25, hy - R * 0.05, R * 0.05).fill({ color: 0xffffff, alpha: 0.8 * gloss });
 
   if (sr >= 7) drawFace(g, v, x, y, R, zoom, sr, time, darken(v.color, 0.62));
   if (crown && sr >= 9) drawCrown(g, jelly, x, y, R, zoom);
   if (v.dizzy > 0.05 && sr >= 10) drawDizzyStars(g, jelly, x, y, R, zoom, time, v.dizzy);
+}
+
+/** 0..1 pseudo-random value that stays the same for a body (k = which value). */
+function fixedRandom(phase: number, k: number): number {
+  const s = Math.sin(k * 12.9898 + phase * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/**
+ * Stone mode: flat chips that catch the light on the lit side, and cracks
+ * that run from the edge into the body. The layout is fixed for each body.
+ */
+function drawStoneSurface(g: Graphics, v: SlimeVisual, x: number, y: number, R: number, zoom: number, base: number, stone: number): void {
+  const jelly = v.jelly;
+  const ph = v.phase;
+  // Chips: small flat facets, lighter on the top left (lit) side.
+  for (let k = 0; k < 5; k++) {
+    const a = ph * 1.7 + k * 1.31 + fixedRandom(ph, k) * 0.6;
+    const d = R * (0.3 + 0.45 * fixedRandom(ph, k + 10));
+    const cx = x + Math.cos(a) * d;
+    const cy = y + Math.sin(a) * d;
+    const size = R * (0.1 + 0.07 * fixedRandom(ph, k + 20));
+    const lit = -Math.cos(a + 2.3);
+    const rot = fixedRandom(ph, k + 30) * TAU;
+    for (let i = 0; i < 4; i++) {
+      const b = rot + (i / 4) * TAU + (i % 2) * 0.35;
+      const r = size * (i % 2 === 0 ? 1 : 0.62);
+      if (i === 0) g.moveTo(cx + Math.cos(b) * r, cy + Math.sin(b) * r);
+      else g.lineTo(cx + Math.cos(b) * r, cy + Math.sin(b) * r);
+    }
+    g.closePath();
+    g.fill({ color: lit > 0 ? lighten(base, 0.28) : darken(base, 0.18), alpha: (0.35 + 0.25 * Math.abs(lit)) * stone });
+  }
+  // Cracks: from the edge inward, with a small branch.
+  const crack = darken(base, 0.55);
+  const width = Math.max(1 / zoom, R * 0.035);
+  for (let k = 0; k < 4; k++) {
+    let a = ph + (k / 4) * TAU + (fixedRandom(ph, k + 40) - 0.5) * 0.9;
+    let px = x + Math.cos(a) * jelly.edge(a) * R * 0.9;
+    let py = y + Math.sin(a) * jelly.edge(a) * R * 0.9;
+    g.moveTo(px, py);
+    let dir = a + Math.PI;
+    const steps = 2 + Math.floor(fixedRandom(ph, k + 50) * 2);
+    let branchX = px;
+    let branchY = py;
+    for (let i = 0; i < steps; i++) {
+      dir += (fixedRandom(ph, k * 7 + i + 60) - 0.5) * 1.1;
+      const len = R * (0.16 + 0.1 * fixedRandom(ph, k * 7 + i + 70));
+      px += Math.cos(dir) * len;
+      py += Math.sin(dir) * len;
+      g.lineTo(px, py);
+      if (i === 0) {
+        branchX = px;
+        branchY = py;
+      }
+    }
+    g.moveTo(branchX, branchY);
+    a = dir + (fixedRandom(ph, k + 80) > 0.5 ? 0.9 : -0.9);
+    g.lineTo(branchX + Math.cos(a) * R * 0.14, branchY + Math.sin(a) * R * 0.14);
+    g.stroke({ width, color: crack, alpha: 0.75 * stone, cap: 'round', join: 'round' });
+  }
 }
 
 /** Highlight arc on the lit edge (radians; -pi/2 is up). */

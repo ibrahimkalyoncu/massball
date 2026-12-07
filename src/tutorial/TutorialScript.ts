@@ -54,6 +54,7 @@ export function tutorialConfig(base: GameConfig): GameConfig {
   });
   cfg.bots.count = 0;
   cfg.decay.ratePerSecond = 0;
+  cfg.stone.itemCount = 0;
   cfg.world.seed = 7;
   return cfg;
 }

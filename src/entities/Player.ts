@@ -42,6 +42,11 @@ export class Player extends Entity {
   /** Mass just before the last shatter (0 = no shatter in progress). */
   shatterMass = 0;
 
+  /** Seconds of stone mode that are left (StoneSystem). */
+  stoneTimer = 0;
+  /** Seconds this player cannot be absorbed after a stone broke it. */
+  hitProtection = 0;
+
   /** Values the movement system computes once per tick. */
   maxSpeed = 0;
   drag = 0;
@@ -66,9 +71,14 @@ export class Player extends Entity {
     return this.regroupTimer > 0;
   }
 
+  /** True while the player is hard (stone mode). */
+  get stone(): boolean {
+    return this.stoneTimer > 0;
+  }
+
   /** True while the player cannot be absorbed. */
   get absorbProtected(): boolean {
-    return this.spawnProtection > 0 || this.repulseProtection > 0;
+    return this.spawnProtection > 0 || this.repulseProtection > 0 || this.stoneTimer > 0 || this.hitProtection > 0;
   }
 }
 

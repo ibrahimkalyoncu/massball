@@ -14,6 +14,7 @@ import { updateDecay } from '../systems/DecaySystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
+import { applyStoneHits, updateStoneItems, updateStoneTimers, type StoneItem } from '../systems/StoneSystem';
 import type { GameEvent } from './Events';
 import { SLIME_COLORS, type GameConfig } from './GameConfig';
 import { Random } from './Random';
@@ -55,6 +56,9 @@ export class World {
    */
   readonly fragments: Neutral[] = [];
   private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
+
+  /** Stone items (StoneSystem). Empty until the arena is filled. */
+  readonly stoneItems: StoneItem[] = [];
 
   /** Mass waiting to come back into the arena as droplets (decay, leftovers). */
   arenaMassPool = 0;
@@ -98,6 +102,7 @@ export class World {
       e.prevY = e.y;
     }
     updateTimers(this, dt);
+    updateStoneTimers(this, dt);
 
     // 2. Spatial hash for neighbor search.
     this.hash.build(entities);
@@ -120,10 +125,12 @@ export class World {
     integrate(this, dt);
     if (prof) t = this.mark(prof, 'integrate', t);
 
-    // 8. Collisions and absorption on the new positions.
+    // 8. Stone hits, collisions and absorption on the new positions, then the stone items.
     this.hash.build(entities);
+    applyStoneHits(this);
     resolveCollisions(this);
     updateAbsorption(this);
+    updateStoneItems(this, dt);
     if (prof) t = this.mark(prof, 'contacts', t);
 
     // 9. Mass-driven state, then apply all adds and removes together.

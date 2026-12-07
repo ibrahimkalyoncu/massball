@@ -65,6 +65,13 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
 
   A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
 - **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
+- **Stone mode.** Six glowing stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
+  - you are 30% faster, nobody can absorb you, and you do not shatter when you absorb a player,
+  - a hit on a body you cannot absorb breaks pieces off it. The broken share is `Q / Q*` with `Q = ½ × v² × m_stone / (m_stone + m_target)` (the closing speed `v` along the contact, `Q*` = `stone.criticalEnergy`), at most 60% for a player. So speed counts most, and a heavier target breaks less: with full boost into a player at rest, an equal player loses 60%, a player 4× heavier about a third, a player 10× heavier about 15%. Hits slower than 160 units/s break nothing.
+  - A player you break shatters as usual: its pieces fly out and come back after 3 s, and anyone heavy enough (you too) can take them. For 0.6 s nobody can absorb it, and it cannot break again until its pieces are back.
+  - Heavy neutral objects (50 mass and more) that you cannot absorb break into small food.
+
+  Bots take the stones near them, and as stone they do not flee: they ram.
 - **Repulsion** (7 s cooldown): pushes nearby bodies away (light bodies far, heavy bodies little, with recoil for you) and makes you unabsorbable for 1.5 s.
 - **Balance.** Large players decay slowly (0.3% per second of the mass above 500); the mass returns to the arena as droplets. New players spawn away from dangerous gravity fields with 3 s of protection.
 
@@ -79,6 +86,7 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
 - **Radius after compression.** The reference model used density ×4 per level, which puts every player back at the base radius at each level, so a 1.6M player looks like a new one. The default is ×2.5 (`compression.densityFactorPerLevel`): the radius still drops visibly at each collapse but grows slowly over the levels. Set it to 4 for the reference behavior.
 - **Light neutral objects.** Objects under 50 mass pull players but not other neutral objects; that pull is below about 2 units/s² and cost most of the CPU in dense clusters (`gravity.neutralSourceMinMassForNeutrals`, 0 = all pairs). Heavy neutral objects collide with other neutral objects so food does not pile up inside them.
 - **Own droplets.** For 6 s a boost droplet and the player that released it do not attract or absorb each other, so you cannot re-absorb your own trail. Shatter pieces do not attract their owner either: they fly out, then steer back by themselves, so other players have a fair chance to take them.
+- **Stone mode values.** All in `stone`: `itemCount` (0 turns it off), `respawnDelay`, `duration`, `maxTime`, `speedMultiplier`, `criticalEnergy` (lower = breaks more), `minHitSpeed`, `hitProtection`, and the food pieces of broken neutral objects.
 - **No shooting.** The earlier Mass Cutter and Magnet abilities were removed: the shatter rule gives small players their chance against big ones without a ranged attack.
 
 ## Project structure
@@ -89,10 +97,11 @@ src/
                Game (client wiring), Events, Random (seeded), UrlOptions
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
-  systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Compression, Decay, Spawn
+  systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Stone (items, stone mode, hits),
+               Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
   rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
-               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Textures, Effects,
+               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), StoneItems, Textures, Effects,
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
   networking/  GameProtocol (message shapes), NetworkClient (LocalTransport + WebSocket client)
@@ -112,12 +121,12 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 3. Compute and sum gravity for all pairs in range (force accumulators only).
 4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends).
 5. Integrate acceleration, velocity and position for all bodies at once.
-6. Rebuild the hash; soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player.
+6. Rebuild the hash; stone hits (before the collision response removes the closing speed), soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
 7. Decay, compression, spawns; apply all additions and removals.
 
 ### Liquid bodies
 
-Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). It is visual only: the physics uses circles.
+Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). In stone mode the soft parts mostly stop and the outline gets facets, with cracks and flat chips on a matte gray body; it flickers in the last 1.5 s. It is visual only: the physics uses circles.
 
 ### Look
 

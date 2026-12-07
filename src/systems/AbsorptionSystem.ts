@@ -30,7 +30,7 @@ const pending: AbsorbEvent[] = [];
  * Mass is always transferred exactly, so the total mass does not change.
  *
  * A player that absorbs a player takes the impact and can shatter
- * (ShatterSystem). A player rejoins its own shatter pieces on contact,
+ * (ShatterSystem), unless it is stone (StoneSystem). A player rejoins its own shatter pieces on contact,
  * whatever their mass.
  */
 export function updateAbsorption(world: World): void {
@@ -150,7 +150,8 @@ export function updateAbsorption(world: World): void {
 
   if (impacts) {
     for (const [p, impact] of impacts) {
-      if (p.alive) shatterPlayer(world, p, impact.fraction, impact.dirX, impact.dirY, impact.speed);
+      // A stone is hard: it does not break when it absorbs.
+      if (p.alive && p.stoneTimer <= 0) shatterPlayer(world, p, impact.fraction, impact.dirX, impact.dirY, impact.speed);
     }
   }
 }

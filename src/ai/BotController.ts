@@ -103,9 +103,28 @@ export class BotBrain {
       }
     }
 
+    // Stone mode: nobody can absorb it, so it does not flee; it rams the best
+    // target instead (the hit breaks bodies it cannot absorb).
+    const stone = p.stoneTimer > 0.6;
+    let smash: Player | null = null;
+    if (stone) {
+      danger = 0;
+      let best = 0;
+      for (const o of nearby) {
+        if (o.stoneTimer > 0 || o.regroupTimer > 0 || o.hitProtection > 0) continue;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d > sight) continue;
+        const score = Math.sqrt(o.mass) / (d + 150);
+        if (score > best) {
+          best = score;
+          smash = o;
+        }
+      }
+    }
+
     // Absorbing a player shatters the absorber for a while. Skip the meal if
     // somebody nearby could then absorb the smaller core.
-    if (prey && cfg.shatter.enabled) {
+    if (prey && cfg.shatter.enabled && !stone) {
       const closing = Math.max(150, Math.hypot(prey.vx - p.vx, prey.vy - p.vy));
       const core = (p.mass + prey.mass) * (1 - shatterFraction(p.mass, prey.mass, closing, cfg));
       for (const o of nearby) {
@@ -145,6 +164,22 @@ export class BotBrain {
       }
     }
 
+    // --- Stone items: worth a detour, unless a threat is close to them.
+    if (p.stoneTimer < 2) {
+      for (const item of world.stoneItems) {
+        if (!item.active) continue;
+        const d = Math.hypot(item.x - p.x, item.y - p.y);
+        if (d > foodRadius * 1.4) continue;
+        if (isNearThreat(item.x, item.y, threats, pers.caution)) continue;
+        const score = STONE_ITEM_VALUE / (d + 40);
+        if (score > foodScore) {
+          foodScore = score;
+          foodX = item.x;
+          foodY = item.y;
+        }
+      }
+    }
+
     // --- Decide.
     let dirX = 0;
     let dirY = 0;
@@ -164,6 +199,12 @@ export class BotBrain {
         dirY = threatDirY;
         boost = p.mass > cfg.mass.min + 2;
       }
+    } else if (smash) {
+      const lead = 0.2 + 0.2 * pers.skill;
+      dirX = smash.x + smash.vx * lead - p.x;
+      dirY = smash.y + smash.vy * lead - p.y;
+      const d = Math.sqrt(dirX * dirX + dirY * dirY);
+      boost = d < 520 && p.mass > cfg.mass.min + 20 && rng.next() < 0.4 + pers.aggression * 0.6;
     } else if (prey && preyScore * 1.2 > foodScore) {
       const lead = 0.25 + 0.25 * pers.skill;
       const tx = prey.x + prey.vx * lead;
@@ -211,6 +252,8 @@ export class BotBrain {
 
 const scratch: number[] = [];
 const nearbyScratch: Player[] = [];
+/** A stone item counts like food of this value (food value = mass^0.85). */
+const STONE_ITEM_VALUE = 60;
 
 function isNearThreat(x: number, y: number, threats: Player[], caution: number): boolean {
   for (const t of threats) {

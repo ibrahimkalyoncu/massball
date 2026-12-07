@@ -5,7 +5,7 @@ import { playerDrag, playerMaxSpeed, thrustForTerminalSpeed } from '../physics/M
 export function prepareMovement(world: World, dt: number): void {
   const cfg = world.config;
   for (const p of world.players) {
-    p.maxSpeed = playerMaxSpeed(p.mass, cfg);
+    p.maxSpeed = playerMaxSpeed(p.mass, cfg) * (p.stoneTimer > 0 ? cfg.stone.speedMultiplier : 1);
     p.drag = playerDrag(p.mass, cfg);
     p.thrustAccel = thrustForTerminalSpeed(p.maxSpeed, p.drag, dt);
     p.boostThrustAccel = thrustForTerminalSpeed(

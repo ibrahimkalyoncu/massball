@@ -136,7 +136,8 @@ body {
 }
 
 .hud-level .bar,
-.hud-regroup .bar {
+.hud-regroup .bar,
+.hud-stone .bar {
   position: relative;
   width: 96px;
   height: 8px;
@@ -147,7 +148,8 @@ body {
 }
 
 .hud-level .fill,
-.hud-regroup .fill {
+.hud-regroup .fill,
+.hud-stone .fill {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 3px;
@@ -159,6 +161,30 @@ body {
   font-weight: 800;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.hud-stone {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.hud-stone.visible {
+  display: flex;
+}
+
+.hud-stone .fill {
+  background: linear-gradient(90deg, #8d8fa6, var(--gold));
+}
+
+.hud-stone.ending {
+  animation: tut-hint 0.4s ease-in-out infinite;
 }
 
 .hud-regroup {

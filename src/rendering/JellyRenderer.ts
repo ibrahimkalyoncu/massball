@@ -21,6 +21,8 @@ export interface JellyInput {
   boosting: boolean;
   contacts: readonly JellyContact[];
   contactCount: number;
+  /** 0..1: stone mode. The body is stiff (little wobble) and gets a faceted outline. */
+  stone?: number;
   /** For an absorbed body: the point it is pulled into, and how far the absorption is (0..1). */
   stretchToX?: number;
   stretchToY?: number;
@@ -135,22 +137,26 @@ export class JellyBody {
     }
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 3);
 
+    // Stone: the soft parts of the shape mostly stop.
+    const stone = input.stone ?? 0;
+    const soft = 1 - 0.8 * stone;
+
     // Movement: stretch along the velocity, a longer tail behind.
     const speed = Math.sqrt(this.svx * this.svx + this.svy * this.svy);
     const ref = Math.max(1, input.referenceSpeed);
-    let stretch = Math.min(0.32, (speed / ref) * 0.11) + (input.boosting ? 0.07 : 0);
+    let stretch = (Math.min(0.32, (speed / ref) * 0.11) + (input.boosting ? 0.07 : 0)) * soft;
     const ux = speed > 1e-3 ? this.svx / speed : 0;
     const uy = speed > 1e-3 ? this.svy / speed : 0;
 
     // Acceleration: the body lags behind (inertia).
     const acc = Math.sqrt(this.sax * this.sax + this.say * this.say);
-    const lag = Math.min(0.12, (acc / (ref * 6)) * 0.12);
+    const lag = Math.min(0.12, (acc / (ref * 6)) * 0.12) * soft;
     const ax = acc > 1e-3 ? this.sax / acc : 0;
     const ay = acc > 1e-3 ? this.say / acc : 0;
 
     // Gravity: tidal stretch toward the net pull.
     const gAcc = Math.sqrt(input.gx * input.gx + input.gy * input.gy);
-    const tidal = Math.min(0.16, (gAcc / (ref * 4)) * 0.16);
+    const tidal = Math.min(0.16, (gAcc / (ref * 4)) * 0.16) * soft;
     const gxn = gAcc > 1e-3 ? input.gx / gAcc : 0;
     const gyn = gAcc > 1e-3 ? input.gy / gAcc : 0;
 
@@ -175,10 +181,10 @@ export class JellyBody {
     const t = this.time;
     const p = this.phase;
     const sr = Math.min(1.5, speed / ref);
-    const tail = Math.min(0.26, sr * 0.17) * (input.boosting ? 1.3 : 1) * (1 - sAmount);
+    const tail = Math.min(0.26, sr * 0.17) * (input.boosting ? 1.3 : 1) * (1 - sAmount) * soft;
     const tail1 = tail * (0.75 + 0.3 * Math.sin(t * 2.1 + p));
     const tail2 = tail * 0.7 * (0.75 + 0.3 * Math.sin(t * 2.6 + p * 1.9 + 2));
-    const pod = Math.min(0.1, sr * 0.07) * (1 - sAmount);
+    const pod = Math.min(0.1, sr * 0.07) * (1 - sAmount) * soft;
     const t1x = -ux * TAIL_COS + uy * TAIL_SIN;
     const t1y = -uy * TAIL_COS - ux * TAIL_SIN;
     const t2x = -ux * TAIL_COS - uy * TAIL_SIN;
@@ -200,10 +206,16 @@ export class JellyBody {
         tidal * (cg * cg - 0.5) +
         tidal * 0.35 * cg +
         // Slow lumps that drift around the outline: the body is never round.
-        0.035 * Math.sin(2 * a + p + t * 0.5) +
-        0.05 * Math.sin(3 * a + p * 1.7 - t * 0.8) +
-        0.028 * Math.sin(5 * a + p * 2.9 + t * 1.2) +
-        0.014 * Math.sin(t * 2.3 + p + i * 0.9);
+        soft *
+          (0.035 * Math.sin(2 * a + p + t * 0.5) +
+            0.05 * Math.sin(3 * a + p * 1.7 - t * 0.8) +
+            0.028 * Math.sin(5 * a + p * 2.9 + t * 1.2) +
+            0.014 * Math.sin(t * 2.3 + p + i * 0.9));
+      if (stone > 0) {
+        // Facets: |sin| has sharp creases, so the outline looks cut like a rock.
+        // (2/pi is the mean of |sin|, so the size stays the same.)
+        v += stone * (0.05 * (Math.abs(Math.sin(3.5 * a + p)) - 2 / Math.PI) + 0.03 * (Math.abs(Math.sin(2.5 * a + p * 1.3)) - 2 / Math.PI));
+      }
       if (tail > 0.002) {
         // Narrow bumps: exp((cos(angle) - 1) * k) is a bell over the angle.
         v += tail1 * Math.exp((c * t1x + s * t1y - 1) * TAIL_SHARPNESS);

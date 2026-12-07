@@ -35,8 +35,15 @@ export interface PlayerState {
   vy: number;
   mass: number;
   level: number;
-  /** Bit 0 boosting, bit 1 regrouping after a shatter, bit 2 absorb-protected. */
+  /** Bit 0 boosting, bit 1 regrouping after a shatter, bit 2 absorb-protected, bit 3 stone mode. */
   flags: number;
+}
+
+/** A stone item that can be taken (StoneSystem). */
+export interface StoneItemState {
+  slot: number;
+  x: number;
+  y: number;
 }
 
 export interface NeutralState {
@@ -56,6 +63,8 @@ export type ServerMessage =
       /** Neutral objects near the receiving player (interest management). */
       neutrals: NeutralState[];
       removed: number[];
+      /** Stone items that can be taken now. */
+      items: StoneItemState[];
     }
   | { t: 'events'; tick: number; events: GameEvent[] }
   | { t: 'pong'; time: number };
@@ -90,6 +99,6 @@ export function snapshotPlayers(world: World): PlayerState[] {
     vy: Math.round(p.vy),
     mass: Math.round(p.mass * 100) / 100,
     level: p.compressionLevel,
-    flags: (p.boosting ? 1 : 0) | (p.regrouping ? 2 : 0) | (p.absorbProtected ? 4 : 0),
+    flags: (p.boosting ? 1 : 0) | (p.regrouping ? 2 : 0) | (p.absorbProtected ? 4 : 0) | (p.stone ? 8 : 0),
   }));
 }
