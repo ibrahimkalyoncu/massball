@@ -30,8 +30,10 @@ export class Screens {
     this.start = document.createElement('div');
     this.start.className = 'screen start-screen';
     const controls = touch
-      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Cut</b>, <b>Push</b>, <b>Magnet</b> on the right</p>'
-      : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; Q: cut &middot; E or right click: push &middot; F: magnet</p>';
+      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back</p>'
+      : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
+    const rule =
+      '<p class="help">Every player you absorb shatters you for 3 s. Fast hits break more. Others can steal your pieces.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
       : '';
@@ -44,6 +46,7 @@ export class Screens {
           <button class="play" type="submit">Play</button>
         </form>
         ${controls}
+        ${rule}
         ${install}
       </div>`;
     this.death = document.createElement('div');

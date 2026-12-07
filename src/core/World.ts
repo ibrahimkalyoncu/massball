@@ -1,7 +1,6 @@
 import { Kind, type Entity } from '../entities/Entity';
-import { Neutral } from '../entities/Particle';
+import { DROPLET_TYPE, FRAGMENT_TYPE, Neutral } from '../entities/Particle';
 import { Player } from '../entities/Player';
-import { PowerUp } from '../entities/PowerUp';
 import { resolveCollisions } from '../physics/CollisionSystem';
 import { accumulateGravity, prepareGravity } from '../physics/GravitySystem';
 import { integrate } from '../physics/Integrator';
@@ -13,6 +12,7 @@ import { applyAbilities, updateTimers } from '../systems/CombatSystem';
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
+import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
 import type { GameEvent } from './Events';
 import type { GameConfig } from './GameConfig';
@@ -47,11 +47,17 @@ export class World {
   /** Natural neutral objects per type, and all neutral objects (with droplets). */
   readonly neutralCounts: number[];
   neutralTotal = 0;
-  powerUpCount = 0;
+  /** Shatter pieces that still belong to a player (0 = the regroup pass can skip). */
+  ownedFragments = 0;
+  /**
+   * The owned shatter pieces, so the regroup pass does not scan every entity.
+   * It can hold removed or released pieces until ShatterSystem compacts it.
+   */
+  readonly fragments: Neutral[] = [];
 
   /** Mass waiting to come back into the arena as droplets (decay, leftovers). */
   arenaMassPool = 0;
-  readonly spawnState: { typeBudget: number[]; powerUpTimer: number };
+  readonly spawnState: { typeBudget: number[] };
 
   tick = 0;
   time = 0;
@@ -61,7 +67,7 @@ export class World {
     this.rng = new Random(config.world.seed);
     this.hash = new SpatialHash(0, 0, config.world.width, config.world.height, config.simulation.cellSize);
     this.neutralCounts = config.neutrals.types.map(() => 0);
-    this.spawnState = { typeBudget: config.neutrals.types.map(() => 0), powerUpTimer: 0 };
+    this.spawnState = { typeBudget: config.neutrals.types.map(() => 0) };
   }
 
   get dt(): number {
@@ -102,10 +108,11 @@ export class World {
     accumulateGravity(this);
     if (prof) t = this.mark(prof, 'gravity', t);
 
-    // 5-6. Boost state, movement thrust, abilities.
+    // 5-6. Boost state, movement thrust, abilities, returning shatter pieces.
     updateBoost(this, dt);
     applyMovementForces(this, dt);
     applyAbilities(this);
+    updateFragments(this);
     if (prof) t = this.mark(prof, 'movement', t);
 
     // 7. Integrate acceleration, velocity and position for everyone at once.
@@ -172,7 +179,7 @@ export class World {
     return n;
   }
 
-  /** A loose droplet (boost, mass cutter, decay). `ownerId` -1 = no owner. */
+  /** A loose droplet (boost, shatter spray, decay). `ownerId` -1 = no owner. */
   spawnDroplet(
     x: number,
     y: number,
@@ -183,25 +190,46 @@ export class World {
     ownerImmune: number,
     color: number,
   ): Neutral {
-    const n = new Neutral(this.nextId++, mass, color, -1, this.rng.angle());
+    const n = new Neutral(this.nextId++, mass, color, DROPLET_TYPE, this.rng.angle());
     n.radius = neutralRadius(mass, this.config);
     n.setPosition(x, y);
     n.vx = vx;
     n.vy = vy;
     n.ownerId = ownerId;
     n.ownerImmune = ownerImmune;
+    n.bornAt = this.time;
     this.neutralTotal++;
     this.add(n);
     return n;
   }
 
-  spawnPowerUp(x: number, y: number): PowerUp {
-    const p = new PowerUp(this.nextId++, this.config.magnet.powerUpMass, 'magnet');
-    p.radius = this.config.body.powerUpRadius;
-    p.setPosition(x, y);
-    this.powerUpCount++;
-    this.add(p);
-    return p;
+  /**
+   * A shatter piece of player `ownerId`. Until the regroup time ends, the owner
+   * and the piece do not attract each other (the piece steers back by itself)
+   * and anyone heavy enough can absorb it.
+   */
+  spawnFragment(x: number, y: number, vx: number, vy: number, mass: number, radius: number, ownerId: number, regroupTime: number, color: number): Neutral {
+    const n = new Neutral(this.nextId++, mass, color, FRAGMENT_TYPE, this.rng.angle());
+    n.radius = radius;
+    n.setPosition(x, y);
+    n.vx = vx;
+    n.vy = vy;
+    n.ownerId = ownerId;
+    n.ownerImmune = regroupTime + 1;
+    n.bornAt = this.time;
+    this.neutralTotal++;
+    this.ownedFragments++;
+    this.fragments.push(n);
+    this.add(n);
+    return n;
+  }
+
+  /** A shatter piece whose owner is gone becomes ordinary food. */
+  releaseFragment(n: Neutral): void {
+    if (n.ownerId < 0) return;
+    n.ownerId = -1;
+    n.ownerImmune = 0;
+    this.ownedFragments--;
   }
 
   private add(e: Entity): void {
@@ -285,11 +313,8 @@ export class World {
     if (e.kind === Kind.Neutral) {
       const t = (e as Neutral).typeIndex;
       if (t >= 0) this.neutralCounts[t]--;
+      else if (t === FRAGMENT_TYPE && e.ownerId >= 0) this.ownedFragments--;
       this.neutralTotal--;
-      return false;
-    }
-    if (e.kind === Kind.PowerUp) {
-      this.powerUpCount--;
       return false;
     }
     this.playerById.delete(e.id);

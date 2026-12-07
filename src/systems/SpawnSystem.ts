@@ -1,7 +1,7 @@
 import type { World } from '../core/World';
 import { gravityRange } from '../physics/MassModel';
 
-/** Fills the arena with the configured neutral objects and power-ups. */
+/** Fills the arena with the configured neutral objects. */
 export function populateArena(world: World): void {
   const cfg = world.config;
   cfg.neutrals.types.forEach((type, typeIndex) => {
@@ -9,15 +9,13 @@ export function populateArena(world: World): void {
       spawnNaturalNeutral(world, typeIndex);
     }
   });
-  while (world.powerUpCount < cfg.magnet.powerUpCount) spawnPowerUp(world);
   world.flush();
 }
 
 /**
  * Keeps the arena supplied:
  *  - natural neutral objects come back at a limited rate per type,
- *  - mass in the arena pool (decay, small boost leftovers) comes back as droplets,
- *  - magnet power-ups come back after a short delay.
+ *  - mass in the arena pool (decay, small boost leftovers) comes back as droplets.
  */
 export function updateSpawns(world: World, dt: number): void {
   const cfg = world.config;
@@ -50,24 +48,11 @@ export function updateSpawns(world: World, dt: number): void {
     world.spawnDroplet(pos.x, pos.y, 0, 0, dropletMass, -1, 0, cfg.neutrals.dropletColor);
     world.arenaMassPool -= dropletMass;
   }
-
-  if (world.powerUpCount < cfg.magnet.powerUpCount) {
-    state.powerUpTimer += dt;
-    if (state.powerUpTimer > 3) {
-      state.powerUpTimer = 0;
-      spawnPowerUp(world);
-    }
-  }
 }
 
 function spawnNaturalNeutral(world: World, typeIndex: number): void {
   const pos = findOpenPosition(world, 60);
   world.spawnNeutral(pos.x, pos.y, typeIndex);
-}
-
-function spawnPowerUp(world: World): void {
-  const pos = findOpenPosition(world, 250);
-  world.spawnPowerUp(pos.x, pos.y);
 }
 
 /** A random point that is not inside a player's body (a few tries). */

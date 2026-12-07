@@ -16,6 +16,8 @@ export class Hud {
   private readonly levelEl: HTMLElement;
   private readonly progressEl: HTMLElement;
   private readonly nextEl: HTMLElement;
+  private readonly regroupEl: HTMLElement;
+  private readonly regroupFillEl: HTMLElement;
   private readonly boardEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly debugEl: HTMLElement;
@@ -34,6 +36,7 @@ export class Hud {
           <span class="bar"><span class="fill"></span></span>
           <span class="next"></span>
         </div>
+        <div class="hud-regroup"><span>Regrouping</span><span class="bar"><span class="fill"></span></span></div>
       </div>
       <ol class="hud-board"></ol>
       <div class="hud-toast"></div>
@@ -48,6 +51,8 @@ export class Hud {
     this.levelEl = q('.hud-level .chip');
     this.progressEl = q('.hud-level .fill');
     this.nextEl = q('.hud-level .next');
+    this.regroupEl = q('.hud-regroup');
+    this.regroupFillEl = q('.hud-regroup .fill');
     this.boardEl = q('.hud-board');
     this.toastEl = q('.hud-toast');
     this.debugEl = q('.hud-debug');
@@ -69,6 +74,13 @@ export class Hud {
       this.progressEl.style.width = `${(progress * 100).toFixed(1)}%`;
       this.progressEl.style.background = color;
       this.nextEl.textContent = formatMass(thresholdForLevel(level + 1, cfg));
+      const regrouping = local.regroupTimer > 0;
+      this.regroupEl.classList.toggle('visible', regrouping);
+      if (regrouping) {
+        this.regroupFillEl.style.width = `${((local.regroupTimer / cfg.shatter.regroupTime) * 100).toFixed(1)}%`;
+      }
+    } else {
+      this.regroupEl.classList.remove('visible');
     }
 
     this.boardTimer -= dt;

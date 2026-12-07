@@ -41,8 +41,8 @@ export interface ViewTarget {
 }
 
 const REPULSE_COLOR = 0x4fb6e8;
-const CUT_COLOR = 0xe74c55;
 const THREAT_COLOR = 0xe74c55;
+const SHATTER_COLOR = 0xe74c55;
 
 /**
  * Draws the world with PixiJS. It reads the simulation state and never
@@ -62,6 +62,8 @@ export class Renderer {
   private readonly grid: GridRenderer;
   private readonly field = new GravityFieldRenderer();
   private readonly neutrals = new NeutralRenderer();
+  /** Thin lines from shatter pieces to their owner while they return. */
+  private readonly tethers = new Graphics();
   private readonly bodies = new Graphics();
   private readonly effects = new Effects();
 
@@ -98,8 +100,8 @@ export class Renderer {
     this.worldLayer.addChild(
       this.grid.graphics,
       this.field.graphics,
+      this.tethers,
       this.neutrals.container,
-      this.neutrals.powerUps,
       this.bodies,
       this.effects.graphics,
     );
@@ -187,12 +189,25 @@ export class Renderer {
           this.effects.burst(e.x, e.y, 18, e.radius * 6, 3, color, 0.6);
           break;
         }
-        case 'cut': {
-          const a = world.getPlayer(e.attackerId);
-          if (a) this.effects.slash(a.x, a.y, e.x, e.y, CUT_COLOR);
-          const v = this.visuals.get(e.targetId);
-          if (v) v.jelly.kick(e.nx, e.ny, -3.2, 3);
-          this.effects.burst(e.x, e.y, 10, 260, 2.5, CUT_COLOR, 0.35);
+        case 'shatter': {
+          const p = world.getPlayer(e.playerId);
+          const v = this.visuals.get(e.playerId);
+          if (v) {
+            v.jelly.kick(e.nx, e.ny, 2.5 + 5 * e.fraction, 2);
+            v.jelly.pulse(1.2 + 2 * e.fraction);
+            v.jelly.flash = Math.max(v.jelly.flash, 0.5);
+          }
+          const r = p ? p.radius : 20;
+          const color = v ? v.color : SHATTER_COLOR;
+          this.effects.ring(e.x, e.y, r, r * (2.5 + 4 * e.fraction), 0.5, SHATTER_COLOR, 3, 0.8);
+          this.effects.burst(e.x, e.y, 8 + Math.round(20 * e.fraction), 200 + e.impactSpeed * 0.4, 3, color, 0.55);
+          break;
+        }
+        case 'regroup': {
+          const p = world.getPlayer(e.playerId);
+          const v = this.visuals.get(e.playerId);
+          if (v) v.jelly.pulse(0.8);
+          if (p) this.effects.ring(p.x, p.y, p.radius * 1.8, p.radius, 0.35, v ? v.color : 0x397de0, 2.5, 0.7);
           break;
         }
         case 'repulse': {
@@ -202,14 +217,6 @@ export class Renderer {
           if (v) v.jelly.pulse(1.6);
           break;
         }
-        case 'magnetOn': {
-          const p = world.getPlayer(e.playerId);
-          if (p) this.effects.ring(p.x, p.y, p.radius, p.gravityRange || p.radius * 6, 0.6, this.cfg.render.magnetColor, 3, 0.7);
-          break;
-        }
-        case 'powerUp':
-          this.effects.ring(e.x, e.y, 6, 40, 0.35, this.cfg.render.magnetColor, 2, 0.8);
-          break;
         case 'spawn': {
           const p = world.getPlayer(e.playerId);
           if (p) this.effects.ring(p.x, p.y, p.radius * 3, p.radius, 0.5, 0x397de0, 2, 0.5);
@@ -260,10 +267,18 @@ export class Renderer {
 
     this.grid.draw(cam, this.warpSources);
     this.field.draw(cam, this.rings, ringCount);
-    this.neutrals.draw(world, cam, alpha, dt, (id) => {
-      const p = world.getPlayer(id);
-      return p ? { x: p.prevX + (p.x - p.prevX) * alpha, y: p.prevY + (p.y - p.prevY) * alpha } : null;
-    });
+    this.drawTethers(world, alpha);
+    this.neutrals.draw(
+      world,
+      cam,
+      alpha,
+      dt,
+      (id) => {
+        const p = world.getPlayer(id);
+        return p ? { x: p.prevX + (p.x - p.prevX) * alpha, y: p.prevY + (p.y - p.prevY) * alpha } : null;
+      },
+      (id) => this.ownerColor(world, id),
+    );
 
     // Player bodies.
     const g = this.bodies;
@@ -309,11 +324,6 @@ export class Renderer {
       } else {
         a = 0.12 * relevance;
       }
-    }
-    if (p.magnetActive) {
-      ring.color = cfg.render.magnetColor;
-      a = Math.max(a, 0.4);
-      ring.width = 2;
     }
     // Rings that are small on screen add only clutter.
     const screenRange = range * this.camera.zoom;
@@ -387,6 +397,44 @@ export class Renderer {
     }
     if (p.repulseProtection > 0) {
       g.circle(x, y, v.jelly.radius * 1.3).stroke({ width: 2 / this.camera.zoom, color: REPULSE_COLOR, alpha: 0.6 * Math.min(1, p.repulseProtection * 2) });
+    }
+    if (p.regroupTimer > 0) {
+      // Regroup countdown: the arc shrinks until the pieces are back.
+      const left = Math.min(1, p.regroupTimer / cfg.shatter.regroupTime);
+      const r = v.jelly.radius * 1.35 + 3 / this.camera.zoom;
+      const start = -Math.PI / 2;
+      g.moveTo(x + Math.cos(start) * r, y + Math.sin(start) * r)
+        .arc(x, y, r, start, start + left * Math.PI * 2)
+        .stroke({ width: 3 / this.camera.zoom, color: SHATTER_COLOR, alpha: 0.75 });
+    }
+  }
+
+  /** The visual color of a player, for its shatter pieces (null if it is gone). */
+  private ownerColor(world: World, id: number): number | null {
+    const v = this.visuals.get(id);
+    if (v) return v.color;
+    const p = world.getPlayer(id);
+    return p ? playerColor(p.mass, p.compressionLevel, this.cfg) : null;
+  }
+
+  /** Lines that show which player the flying pieces belong to. */
+  private drawTethers(world: World, alpha: number): void {
+    const g = this.tethers;
+    g.clear();
+    if (world.ownedFragments === 0) return;
+    const cam = this.camera;
+    const width = 1.5 / cam.zoom;
+    for (const e of world.fragments) {
+      if (!e.alive || e.ownerId < 0) continue;
+      const owner = world.getPlayer(e.ownerId);
+      if (!owner) continue;
+      const x = e.prevX + (e.x - e.prevX) * alpha;
+      const y = e.prevY + (e.y - e.prevY) * alpha;
+      const ox = owner.prevX + (owner.x - owner.prevX) * alpha;
+      const oy = owner.prevY + (owner.y - owner.prevY) * alpha;
+      if (!cam.circleVisible(x, y, 40) && !cam.circleVisible(ox, oy, owner.radius + 40)) continue;
+      const color = this.ownerColor(world, owner.id) ?? 0x397de0;
+      g.moveTo(ox, oy).lineTo(x, y).stroke({ width, color, alpha: 0.28 });
     }
   }
 

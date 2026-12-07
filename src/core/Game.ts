@@ -4,7 +4,6 @@ import { InputManager } from '../input/InputManager';
 import { createCommand } from '../input/PlayerCommand';
 import { LocalTransport } from '../networking/NetworkClient';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
-import { findCutterTarget } from '../systems/CombatSystem';
 import { populateArena } from '../systems/SpawnSystem';
 import { formatMass } from '../ui/format';
 import { Hud } from '../ui/Hud';
@@ -248,11 +247,7 @@ export class Game {
   private updateControls(local: Player): void {
     const cfg = this.cfg;
     const controls = this.input.controls;
-    const hasTarget = local.cutterCooldown <= 0 && findCutterTarget(this.world, local) !== null;
-    controls.setCooldown('cutter', local.cutterCooldown / cfg.massCutter.cooldown, hasTarget);
     controls.setCooldown('repulse', local.repulseCooldown / cfg.repulsion.cooldown, local.repulseCooldown <= 0);
-    controls.setCooldown('magnet', 0, local.magnets > 0 && local.magnetTimer <= 0);
-    controls.setMagnetCount(local.magnets, local.magnetTimer / cfg.magnet.duration);
     controls.setBoostState(local.boosting, local.mass > cfg.mass.min + cfg.boost.minMassToStart);
   }
 
@@ -264,21 +259,18 @@ export class Game {
         case 'compress':
           if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2);
           break;
-        case 'cutMiss':
-          if (e.playerId === id) this.hud.toast('No larger player in cutter range', 1.2);
-          break;
-        case 'cut':
-          if (e.attackerId === id) this.hud.toast(`Cut ${formatMass(e.amount)} mass`, 1.2);
-          else if (e.targetId === id) this.hud.toast(`You lost ${formatMass(e.amount)} mass`, 1.2);
-          break;
         case 'playerKilled':
           if (e.killerId === id) this.hud.toast(`Absorbed ${e.victimName}`, 1.6);
           break;
-        case 'powerUp':
-          if (e.playerId === id) this.hud.toast('Magnet collected', 1.2);
+        case 'shatter':
+          if (e.playerId === id) {
+            this.hud.toast(`Shattered: ${Math.round(e.fraction * 100)}% broke off. Pieces return in ${this.cfg.shatter.regroupTime} s`, 2.2);
+          }
           break;
-        case 'magnetOn':
-          if (e.playerId === id) this.hud.toast('Magnet: double gravity', 1.4);
+        case 'regroup':
+          if (e.playerId === id) {
+            this.hud.toast(e.lost >= 1 ? `Regrouped. Lost ${formatMass(e.lost)}` : 'Regrouped. Nothing lost', 1.6);
+          }
           break;
         default:
           break;

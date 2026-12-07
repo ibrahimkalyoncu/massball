@@ -49,7 +49,7 @@ describe('mass compression', () => {
     expect(p.mass).toBeCloseTo(405, 6);
     expect(p.compressionLevel).toBe(1);
     expect(p.radius).toBeLessThan(radiusBefore);
-    expect(gravityMultiplier(p.compressionLevel, false, world.config)).toBeCloseTo(1.25);
+    expect(gravityMultiplier(p.compressionLevel, world.config)).toBeCloseTo(1.25);
     const events = world.drainEvents().filter((e) => e.type === 'compress');
     expect(events).toHaveLength(1);
   });

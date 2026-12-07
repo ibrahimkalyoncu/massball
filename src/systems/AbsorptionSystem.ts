@@ -1,11 +1,20 @@
 import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
+import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb } from '../physics/CollisionSystem';
+import { shatterFraction, shatterPlayer } from './ShatterSystem';
 
 interface AbsorbEvent {
   absorber: Player;
   prey: Entity;
+}
+
+interface Impact {
+  fraction: number;
+  dirX: number;
+  dirY: number;
+  speed: number;
 }
 
 const neighbors: number[] = [];
@@ -19,12 +28,17 @@ const pending: AbsorbEvent[] = [];
  *  - an absorber that is itself absorbed in this tick absorbs nothing,
  *  - a prey can be absorbed only once.
  * Mass is always transferred exactly, so the total mass does not change.
+ *
+ * A player that absorbs a player takes the impact and can shatter
+ * (ShatterSystem). A player rejoins its own shatter pieces on contact,
+ * whatever their mass.
  */
 export function updateAbsorption(world: World): void {
   const cfg = world.config;
   const ratio = cfg.absorption.ratio;
   const neutralFactor = cfg.absorption.neutralContactFactor;
   const playerFactor = cfg.absorption.playerOverlapFactor;
+  const rejoinDelay = cfg.shatter.rejoinDelay;
   const entities = world.entities;
   const players = world.players;
   pending.length = 0;
@@ -32,7 +46,7 @@ export function updateAbsorption(world: World): void {
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
 
-    // Neutral bodies and power-ups.
+    // Neutral bodies.
     const count = world.hash.query(a.x, a.y, a.radius + 70, neighbors);
     for (let k = 0; k < count; k++) {
       const e = entities[neighbors[k]];
@@ -40,14 +54,17 @@ export function updateAbsorption(world: World): void {
       const dx = e.x - a.x;
       const dy = e.y - a.y;
       const d2 = dx * dx + dy * dy;
-      if (e.kind === Kind.PowerUp) {
-        const reach = a.radius + e.radius;
-        if (d2 < reach * reach && a.magnets < cfg.magnet.maxInventory) {
-          pending.push({ absorber: a, prey: e });
+      if (e.ownerId === a.id) {
+        const n = e as Neutral;
+        if (n.typeIndex === FRAGMENT_TYPE) {
+          // Own shatter piece: it rejoins on contact after a short delay.
+          if (world.time - n.bornAt < rejoinDelay) continue;
+          const reach = a.radius + e.radius;
+          if (d2 < reach * reach) pending.push({ absorber: a, prey: e });
+          continue;
         }
-        continue;
+        if (e.ownerImmune > 0) continue;
       }
-      if (e.ownerId === a.id && e.ownerImmune > 0) continue;
       if (a.mass < e.mass * ratio) continue;
       const reach = a.radius + e.radius * neutralFactor;
       if (d2 < reach * reach) pending.push({ absorber: a, prey: e });
@@ -71,17 +88,9 @@ export function updateAbsorption(world: World): void {
   // Mass gains are applied after all events, so every decision uses the
   // masses from the start of this phase.
   const gains = new Map<Player, { mass: number; px: number; py: number }>();
+  let impacts: Map<Player, Impact> | null = null;
   for (const { absorber, prey } of pending) {
     if (!absorber.alive || !prey.alive) continue;
-
-    if (prey.kind === Kind.PowerUp) {
-      prey.alive = false;
-      world.removeEntity(prey);
-      absorber.magnets++;
-      world.arenaMassPool += prey.mass;
-      world.events.push({ type: 'powerUp', playerId: absorber.id, x: prey.x, y: prey.y });
-      continue;
-    }
 
     prey.alive = false;
     world.removeEntity(prey);
@@ -107,6 +116,20 @@ export function updateAbsorption(world: World): void {
     });
 
     if (prey.kind === Kind.Player) {
+      // The impact: closing speed and masses before the merge.
+      const rvx = prey.vx - absorber.vx;
+      const rvy = prey.vy - absorber.vy;
+      const speed = Math.sqrt(rvx * rvx + rvy * rvy);
+      impacts ??= new Map();
+      let impact = impacts.get(absorber);
+      if (!impact) {
+        impact = { fraction: 0, dirX: 0, dirY: 0, speed: 0 };
+        impacts.set(absorber, impact);
+      }
+      impact.fraction += shatterFraction(absorber.mass, prey.mass, speed, cfg);
+      impact.dirX += rvx * prey.mass;
+      impact.dirY += rvy * prey.mass;
+      if (speed > impact.speed) impact.speed = speed;
       world.onPlayerAbsorbed(prey as Player, absorber);
     }
   }
@@ -123,5 +146,11 @@ export function updateAbsorption(world: World): void {
     p.vx = (p.vx * p.mass + gain.px) / total;
     p.vy = (p.vy * p.mass + gain.py) / total;
     p.mass = total;
+  }
+
+  if (impacts) {
+    for (const [p, impact] of impacts) {
+      if (p.alive) shatterPlayer(world, p, impact.fraction, impact.dirX, impact.dirY, impact.speed);
+    }
   }
 }

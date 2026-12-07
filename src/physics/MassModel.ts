@@ -47,13 +47,22 @@ export function gravityRange(mass: number, level: number, cfg: GameConfig): numb
   );
 }
 
+/** Multiplier on outgoing gravity from compression. Incoming gravity is never multiplied. */
+export function gravityMultiplier(level: number, cfg: GameConfig): number {
+  return Math.pow(cfg.compression.gravityFactorPerLevel, level);
+}
+
 /**
- * Multiplier on outgoing gravity: compression bonus and magnet.
- * Incoming gravity is never multiplied.
+ * Upper limit for the pull (acceleration) of one predator on a player.
+ * It is `predatorPullAtContact` of the player's boost thrust when the bodies
+ * touch and falls to zero at the edge of the predator's range, so escaping
+ * gets easier with every unit of distance.
  */
-export function gravityMultiplier(level: number, magnetActive: boolean, cfg: GameConfig): number {
-  const compression = Math.pow(cfg.compression.gravityFactorPerLevel, level);
-  return magnetActive ? compression * cfg.magnet.gravityMultiplier : compression;
+export function predatorPullLimit(distance: number, contact: number, range: number, boostThrust: number, cfg: GameConfig): number {
+  const g = cfg.gravity;
+  const span = Math.max(1, range - contact);
+  const u = Math.min(1, Math.max(0, (distance - contact) / span));
+  return g.predatorPullAtContact * Math.pow(1 - u, g.predatorPullExponent) * boostThrust;
 }
 
 /**

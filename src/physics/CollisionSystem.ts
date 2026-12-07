@@ -6,11 +6,14 @@ const neighbors: number[] = [];
 let corrX = new Float64Array(1024);
 let corrY = new Float64Array(1024);
 
-/** True if `a` can absorb player or neutral `b` right now. */
+/**
+ * True if `a` can absorb player or neutral `b` right now. A player that is
+ * regrouping after a shatter cannot absorb players.
+ */
 export function canAbsorb(a: Player, b: Entity, ratio: number): boolean {
   if (a.mass < b.mass * ratio) return false;
   if (b.kind === Kind.Player) {
-    if (a.spawnProtection > 0) return false;
+    if (a.spawnProtection > 0 || a.regroupTimer > 0) return false;
     if ((b as Player).absorbProtected) return false;
   }
   return true;

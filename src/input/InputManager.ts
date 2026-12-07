@@ -3,7 +3,7 @@ import { MobileControls, type AbilityAction } from './MobileControls';
 import type { PlayerCommand } from './PlayerCommand';
 import { TouchJoystick } from './TouchJoystick';
 
-const ACTIONS: readonly AbilityAction[] = ['cutter', 'repulse', 'magnet'];
+const ACTIONS: readonly AbilityAction[] = ['repulse'];
 
 /**
  * Merges touch, keyboard and mouse input into the local player's command.

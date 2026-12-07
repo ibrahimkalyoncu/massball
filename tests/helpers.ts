@@ -1,7 +1,7 @@
 import { createConfig, type GameConfig } from '../src/core/GameConfig';
 import { World } from '../src/core/World';
 
-/** A quiet arena: no food, no power-ups, no bots, no decay. Tests add what they need. */
+/** A quiet arena: no food, no bots, no decay. Tests add what they need. */
 export function testConfig(edit?: (cfg: GameConfig) => void): GameConfig {
   const cfg = createConfig();
   cfg.world.width = 8000;
@@ -10,7 +10,6 @@ export function testConfig(edit?: (cfg: GameConfig) => void): GameConfig {
     t.count = 0;
     t.respawnPerSecond = 0;
   }
-  cfg.magnet.powerUpCount = 0;
   cfg.bots.count = 0;
   cfg.decay.ratePerSecond = 0;
   edit?.(cfg);

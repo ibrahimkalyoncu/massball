@@ -1,7 +1,7 @@
-import { Graphics, Particle, ParticleContainer, Texture } from 'pixi.js';
+import { Particle, ParticleContainer, Texture } from 'pixi.js';
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
-import type { Neutral } from '../entities/Particle';
+import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Camera } from './Camera';
 
 const TEX_SIZE = 128;
@@ -33,12 +33,12 @@ interface Ghost {
 /**
  * Neutral objects in a ParticleContainer (one draw call for thousands).
  * Only the objects inside the view are drawn. Droplets stretch along their
- * velocity, heavy objects wobble a little. Absorbed objects are animated
- * into the absorber as short "ghosts".
+ * velocity, heavy objects wobble a little, shatter pieces have the color of
+ * their owner. Absorbed objects are animated into the absorber as short
+ * "ghosts".
  */
 export class NeutralRenderer {
   readonly container: ParticleContainer;
-  readonly powerUps = new Graphics();
   private readonly pool: Particle[] = [];
   private readonly texture: Texture;
   private ghosts: Ghost[] = [];
@@ -63,6 +63,7 @@ export class NeutralRenderer {
     alpha: number,
     dt: number,
     positionOf: (id: number) => { x: number; y: number } | null,
+    ownerColorOf: (id: number) => number | null,
   ): void {
     this.time += dt;
     const children = this.container.particleChildren;
@@ -76,24 +77,14 @@ export class NeutralRenderer {
     const bottom = cam.bottom + margin;
     const minScreenRadius = 0.6 / cam.zoom;
 
-    const pu = this.powerUps;
-    pu.clear();
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 4);
-
     for (const e of world.entities) {
       if (e.kind === Kind.Player) continue;
       const x = e.prevX + (e.x - e.prevX) * alpha;
       const y = e.prevY + (e.y - e.prevY) * alpha;
       if (x < left || x > right || y < top || y > bottom) continue;
 
-      if (e.kind === Kind.PowerUp) {
-        const r = e.radius;
-        pu.circle(x, y, r * (1.5 + 0.35 * pulse)).stroke({ width: 1.5 / cam.zoom, color: 0x9252ce, alpha: 0.35 * (1 - pulse * 0.5) });
-        pu.circle(x, y, r).fill({ color: 0x9252ce });
-        pu.circle(x, y, r * 0.38).fill({ color: 0xffffff });
-        continue;
-      }
-
+      const n = e as Neutral;
+      const fragment = n.typeIndex === FRAGMENT_TYPE;
       const radius = Math.max(e.radius, minScreenRadius);
       let p = this.pool[used];
       if (!p) {
@@ -111,9 +102,8 @@ export class NeutralRenderer {
         sx *= 1 + k;
         sy /= Math.sqrt(1 + k);
         p.rotation = Math.atan2(e.vy, e.vx);
-      } else if (e.mass >= 50) {
-        const n = e as Neutral;
-        const w = 0.04 * Math.sin(this.time * 2.2 + n.phase);
+      } else if (e.mass >= 50 || fragment) {
+        const w = (fragment ? 0.09 : 0.04) * Math.sin(this.time * (fragment ? 7 : 2.2) + n.phase);
         sx *= 1 + w;
         sy *= 1 - w;
         p.rotation = n.phase;
@@ -122,8 +112,13 @@ export class NeutralRenderer {
       }
       p.scaleX = sx;
       p.scaleY = sy;
-      p.tint = e.color;
-      p.alpha = e.ownerImmune > 0 ? 0.75 : 1;
+      if (fragment) {
+        p.tint = (e.ownerId >= 0 ? ownerColorOf(e.ownerId) : null) ?? e.color;
+        p.alpha = 1;
+      } else {
+        p.tint = e.color;
+        p.alpha = e.ownerImmune > 0 ? 0.75 : 1;
+      }
       children.push(p);
     }
 

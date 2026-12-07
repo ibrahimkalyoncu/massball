@@ -14,22 +14,26 @@ describe('full simulation with bots', () => {
       c.neutrals.types[1].count = 120;
       c.neutrals.types[2].count = 20;
       c.neutrals.types[3].count = 8;
-      c.magnet.powerUpCount = 4;
     });
     const world = new World(cfg);
     populateArena(world);
     const bots = new BotManager(world);
     bots.spawnBots(12);
     // From here on, only bot respawns add mass (each adds the initial mass).
-    cfg.magnet.powerUpCount = 0;
     world.drainEvents();
     const start = world.totalMass();
     let spawns = 0;
+    let shatters = 0;
     for (let i = 0; i < 30 * 40; i++) {
       bots.update(world.dt);
       world.step();
-      for (const e of world.drainEvents()) if (e.type === 'spawn') spawns++;
+      for (const e of world.drainEvents()) {
+        if (e.type === 'spawn') spawns++;
+        if (e.type === 'shatter') shatters++;
+      }
     }
+    // The bots absorb each other, so the shatter path runs in this test too.
+    expect(shatters).toBeGreaterThan(0);
     for (const e of world.entities) {
       expect(Number.isFinite(e.x + e.y + e.vx + e.vy + e.mass)).toBe(true);
       expect(e.mass).toBeGreaterThan(0);

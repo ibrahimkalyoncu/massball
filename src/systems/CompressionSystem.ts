@@ -22,7 +22,8 @@ export function updateCompression(world: World): void {
       p.radius = playerRadius(p.mass, level, cfg);
       world.events.push({ type: 'compress', playerId: p.id, level, x: p.x, y: p.y, radius: p.radius });
     }
-    while (level > 0 && p.mass < thresholdForLevel(level, cfg) * cfg.compression.decompressHysteresis) {
+    // A shattered player keeps its level until its pieces are back.
+    while (level > 0 && p.regroupTimer <= 0 && p.mass < thresholdForLevel(level, cfg) * cfg.compression.decompressHysteresis) {
       level--;
       p.compressionLevel = level;
       world.events.push({ type: 'decompress', playerId: p.id, level });

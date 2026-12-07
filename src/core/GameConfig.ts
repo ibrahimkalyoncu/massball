@@ -43,7 +43,6 @@ export interface GameConfig {
     /** Neutral radius = neutralMinRadius + neutralRadiusScale * sqrt(mass). */
     neutralMinRadius: number;
     neutralRadiusScale: number;
-    powerUpRadius: number;
   };
   gravity: {
     /** Gravitational constant (exaggerated, game units). */
@@ -73,13 +72,25 @@ export interface GameConfig {
      * in dense clusters. Set it to 0 to compute every pair.
      */
     neutralSourceMinMassForNeutrals: number;
-    /** Limit for the summed gravitational acceleration on a player. */
+    /** Safety limit for the summed gravitational acceleration on a player. */
     maxPlayerAccel: number;
     /**
      * The summed gravity on a player never exceeds this fraction of its boost
      * thrust, so boost can always escape a gravity well (if the player has mass to burn).
      */
     boostEscapeFraction: number;
+    /**
+     * Pull of one predator (a player that can absorb the target), as a fraction
+     * of the target's boost thrust, when the two bodies touch.
+     */
+    predatorPullAtContact: number;
+    /**
+     * The predator pull limit falls with distance:
+     *   limit = predatorPullAtContact * (1 - u)^predatorPullExponent * boost thrust
+     * where u goes from 0 (bodies touch) to 1 (edge of the predator's range).
+     * Close to a predator you need boost; farther out normal thrust escapes.
+     */
+    predatorPullExponent: number;
     /** Limit for the summed gravitational acceleration on a neutral object. */
     maxNeutralAccel: number;
     /**
@@ -155,18 +166,43 @@ export interface GameConfig {
     /** Decayed mass is returned to the arena in droplets of this size. */
     dropletMass: number;
   };
-  massCutter: {
-    damageFraction: number;
-    cooldown: number;
-    /** Maximum edge-to-edge distance to the target. */
-    range: number;
-    /** A player that was cut cannot be cut again for this long. */
-    protectionTime: number;
-    minDroplets: number;
-    maxDroplets: number;
-    spraySpeed: number;
-    /** The cut player ignores its own cut droplets for this long (others can grab them first). */
-    ownerImmuneTime: number;
+  shatter: {
+    /** Off = absorbing a player never shatters the absorber. */
+    enabled: boolean;
+    /**
+     * Impact strength needed for a catastrophic disruption (Q*, units²/s²).
+     * When a player absorbs another player, the merged body breaks:
+     *   Q = 0.5 * mu * v² / (m1 + m2)     (mu = m1 * m2 / (m1 + m2), v = closing speed)
+     *   broken fraction = 0.5 * Q / Q*   (simplified planetary collision law)
+     * Lower = shatters more easily.
+     */
+    criticalSpecificEnergy: number;
+    /** The broken fraction never exceeds this value. */
+    maxFraction: number;
+    /** Smaller breaks are ignored (no shatter, no regroup time). */
+    minBrokenMass: number;
+    /** Time until all surviving pieces are back. The player cannot absorb players meanwhile. */
+    regroupTime: number;
+    minPieces: number;
+    maxPieces: number;
+    /** Each piece has this fraction of the mass of the previous one (a few big ones, many small ones). */
+    pieceRatio: number;
+    /** Pieces lighter than this are sprayed as droplets instead. */
+    minPieceMass: number;
+    /** Share of the broken mass that sprays out as small droplets (food for everyone). */
+    sprayFraction: number;
+    sprayDropletMass: number;
+    maxSprayDroplets: number;
+    /** Base scatter speed of the pieces (units/s), plus this factor of the impact speed. */
+    scatterSpeed: number;
+    scatterImpactFactor: number;
+    /** Pieces fly free this long before they start to return. */
+    flyOutTime: number;
+    /** Return speed (units/s, relative to the owner) and steering rate (1/s) at the end. */
+    returnSpeed: number;
+    returnSteer: number;
+    /** The owner absorbs a piece it touches after this delay (seconds). */
+    rejoinDelay: number;
   };
   repulsion: {
     cooldown: number;
@@ -178,13 +214,6 @@ export interface GameConfig {
     recoil: number;
     protectionTime: number;
   };
-  magnet: {
-    duration: number;
-    gravityMultiplier: number;
-    maxInventory: number;
-    powerUpCount: number;
-    powerUpMass: number;
-  };
   spawn: {
     protectionTime: number;
     candidateCount: number;
@@ -195,7 +224,7 @@ export interface GameConfig {
     types: NeutralTypeConfig[];
     /** Hard cap on all neutral objects (natural + droplets). */
     maxEntities: number;
-    /** Color of droplets released by boost, mass cutter and decay. */
+    /** Color of droplets released by boost, shatter and decay. */
     dropletColor: number;
   };
   bots: {
@@ -220,7 +249,6 @@ export interface GameConfig {
     background: number;
     gridColor: number;
     ringColor: number;
-    magnetColor: number;
   };
 }
 
@@ -256,7 +284,6 @@ export function createConfig(): GameConfig {
       playerBaseRadius: 22,
       neutralMinRadius: 3.5,
       neutralRadiusScale: 2.0,
-      powerUpRadius: 13,
     },
     gravity: {
       G: 6000,
@@ -271,8 +298,10 @@ export function createConfig(): GameConfig {
       neutralMutualScale: 0.15,
       minSourceMass: 1,
       neutralSourceMinMassForNeutrals: 50,
-      maxPlayerAccel: 1100,
-      boostEscapeFraction: 0.7,
+      maxPlayerAccel: 2400,
+      boostEscapeFraction: 0.9,
+      predatorPullAtContact: 0.9,
+      predatorPullExponent: 1.5,
       maxNeutralAccel: 2400,
       nonPredatorPullFactor: 0.55,
     },
@@ -315,15 +344,25 @@ export function createConfig(): GameConfig {
       ratePerSecond: 0.003,
       dropletMass: 10,
     },
-    massCutter: {
-      damageFraction: 0.09,
-      cooldown: 5,
-      range: 150,
-      protectionTime: 2.5,
-      minDroplets: 3,
-      maxDroplets: 10,
-      spraySpeed: 280,
-      ownerImmuneTime: 1.2,
+    shatter: {
+      enabled: true,
+      criticalSpecificEnergy: 12000,
+      maxFraction: 0.6,
+      minBrokenMass: 15,
+      regroupTime: 3,
+      minPieces: 4,
+      maxPieces: 9,
+      pieceRatio: 0.62,
+      minPieceMass: 4,
+      sprayFraction: 0.15,
+      sprayDropletMass: 8,
+      maxSprayDroplets: 24,
+      scatterSpeed: 260,
+      scatterImpactFactor: 0.35,
+      flyOutTime: 0.8,
+      returnSpeed: 650,
+      returnSteer: 7,
+      rejoinDelay: 0.4,
     },
     repulsion: {
       cooldown: 7,
@@ -331,13 +370,6 @@ export function createConfig(): GameConfig {
       impulse: 700,
       recoil: 0.6,
       protectionTime: 1.5,
-    },
-    magnet: {
-      duration: 8,
-      gravityMultiplier: 2,
-      maxInventory: 3,
-      powerUpCount: 10,
-      powerUpMass: 5,
     },
     spawn: {
       protectionTime: 3,
@@ -374,7 +406,6 @@ export function createConfig(): GameConfig {
       background: 0xf6f7f9,
       gridColor: 0xe2e6eb,
       ringColor: 0x64748b,
-      magnetColor: 0x9252ce,
     },
   };
 }

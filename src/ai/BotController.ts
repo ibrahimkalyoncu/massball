@@ -1,7 +1,7 @@
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
-import { findCutterTarget } from '../systems/CombatSystem';
+import { shatterFraction } from '../systems/ShatterSystem';
 
 const BOT_NAMES = [
   'Nova', 'Quark', 'Pulsar', 'Nebula', 'Comet', 'Orbit', 'Vortex', 'Ion',
@@ -10,7 +10,7 @@ const BOT_NAMES = [
 ];
 
 interface Personality {
-  /** Likes to chase players and use the mass cutter. */
+  /** Likes to chase players and to take risks. */
   aggression: number;
   /** Flees earlier and harder. */
   caution: number;
@@ -64,6 +64,8 @@ export class BotBrain {
     let threatDirX = 0;
     let threatDirY = 0;
     const threats: Player[] = [];
+    const nearby = nearbyScratch;
+    nearby.length = 0;
     let prey: Player | null = null;
     let preyScore = 0;
 
@@ -73,7 +75,9 @@ export class BotBrain {
       const dy = o.y - p.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
       if (d > sight + o.gravityRange) continue;
-      if (o.mass >= p.mass * ratio) {
+      nearby.push(o);
+      // A shattered player cannot absorb players until its pieces are back.
+      if (o.mass >= p.mass * ratio && o.regroupTimer < 1) {
         const reach = o.gravityRange * (0.75 + 0.35 * pers.caution) + o.radius + 60;
         threats.push(o);
         if (d < reach) {
@@ -89,8 +93,9 @@ export class BotBrain {
             threatDirY = dy / d;
           }
         }
-      } else if (p.mass >= o.mass * ratio && !o.absorbProtected && d < sight) {
-        const score = (o.mass / (d + 150)) * (0.4 + pers.aggression);
+      } else if (p.mass >= o.mass * ratio && !o.absorbProtected && p.regroupTimer <= 0 && d < sight) {
+        // A shattered player is a weak, easy target.
+        const score = (o.mass / (d + 150)) * (0.4 + pers.aggression) * (o.regroupTimer > 0 ? 1.8 : 1);
         if (score > preyScore) {
           preyScore = score;
           prey = o;
@@ -98,7 +103,22 @@ export class BotBrain {
       }
     }
 
-    // --- Food and power-ups.
+    // Absorbing a player shatters the absorber for a while. Skip the meal if
+    // somebody nearby could then absorb the smaller core.
+    if (prey && cfg.shatter.enabled) {
+      const closing = Math.max(150, Math.hypot(prey.vx - p.vx, prey.vy - p.vy));
+      const core = (p.mass + prey.mass) * (1 - shatterFraction(p.mass, prey.mass, closing, cfg));
+      for (const o of nearby) {
+        if (o === prey || o.mass < core * ratio) continue;
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        if (d < o.gravityRange + 250 && rng.next() > pers.aggression * 0.5) {
+          prey = null;
+          break;
+        }
+      }
+    }
+
+    // --- Food (shatter pieces of other players included).
     let foodX = 0;
     let foodY = 0;
     let foodScore = 0;
@@ -110,14 +130,8 @@ export class BotBrain {
       const e = world.entities[ids[k]];
       if (!e || e.kind === Kind.Player) continue;
       if (e.ownerId === p.id && e.ownerImmune > 0) continue;
-      let value: number;
-      if (e.kind === Kind.PowerUp) {
-        if (p.magnets >= cfg.magnet.maxInventory) continue;
-        value = 40 + p.mass * 0.05;
-      } else {
-        if (p.mass < e.mass * ratio) continue;
-        value = Math.pow(e.mass, 0.85);
-      }
+      if (p.mass < e.mass * ratio) continue;
+      const value = Math.pow(e.mass, 0.85);
       const dx = e.x - p.x;
       const dy = e.y - p.y;
       const d = Math.sqrt(dx * dx + dy * dy);
@@ -144,7 +158,12 @@ export class BotBrain {
       const trapped = pull > p.thrustAccel * 0.6;
       boost = (danger > 0.45 || trapped) && p.mass > cfg.mass.min + 12;
       if (threatEdge < 60 + 60 * pers.caution && ready(p.repulseCooldown)) p.command.repulse = true;
-      if (trapped && p.mass <= cfg.mass.min + 12 && ready(p.cutterCooldown)) p.command.cutter = true;
+      if (trapped && threatEdge < 40 + p.radius && p.repulseCooldown > 0 && rng.next() < pers.aggression * 0.35) {
+        // No way out: ram the predator at full speed, so it shatters as much as possible.
+        dirX = threatDirX;
+        dirY = threatDirY;
+        boost = p.mass > cfg.mass.min + 2;
+      }
     } else if (prey && preyScore * 1.2 > foodScore) {
       const lead = 0.25 + 0.25 * pers.skill;
       const tx = prey.x + prey.vx * lead;
@@ -154,23 +173,13 @@ export class BotBrain {
       const d = Math.sqrt(dirX * dirX + dirY * dirY);
       const away = (prey.vx * dirX + prey.vy * dirY) / (d || 1);
       boost = d < 420 && p.mass > 250 + 200 * (1 - pers.aggression) && away > 60 && rng.next() < pers.aggression;
-      if (p.magnets > 0 && p.magnetTimer <= 0 && d < p.gravityRange * 1.1 && rng.next() < 0.5) {
-        p.command.magnet = true;
-      }
     } else if (foodScore > 0) {
       dirX = foodX - p.x;
       dirY = foodY - p.y;
-      if (p.magnets > 1 && p.magnetTimer <= 0 && foodScore > 0.25 && rng.next() < 0.1) p.command.magnet = true;
     } else {
       this.wanderAngle += rng.range(-0.6, 0.6);
       dirX = Math.cos(this.wanderAngle);
       dirY = Math.sin(this.wanderAngle);
-    }
-
-    // Opportunistic mass cutter on a bigger player in range.
-    if (p.cutterCooldown <= 0 && rng.next() < 0.25 + 0.6 * pers.aggression) {
-      const target = findCutterTarget(world, p);
-      if (target && (target.mass < p.mass * ratio || danger < 0.3 || rng.next() < 0.5)) p.command.cutter = true;
     }
 
     // Keep away from the walls.
@@ -201,6 +210,7 @@ export class BotBrain {
 }
 
 const scratch: number[] = [];
+const nearbyScratch: Player[] = [];
 
 function isNearThreat(x: number, y: number, threats: Player[], caution: number): boolean {
   for (const t of threats) {

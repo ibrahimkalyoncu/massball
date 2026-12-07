@@ -9,18 +9,14 @@ export interface PlayerCommand {
   moveY: number;
   /** Held: boost is active while true. */
   boost: boolean;
-  /** One-shot actions. The simulation clears them after it reads them. */
-  cutter: boolean;
+  /** One-shot action. The simulation clears it after it reads it. */
   repulse: boolean;
-  magnet: boolean;
 }
 
 export function createCommand(): PlayerCommand {
-  return { moveX: 0, moveY: 0, boost: false, cutter: false, repulse: false, magnet: false };
+  return { moveX: 0, moveY: 0, boost: false, repulse: false };
 }
 
 export function clearOneShots(cmd: PlayerCommand): void {
-  cmd.cutter = false;
   cmd.repulse = false;
-  cmd.magnet = false;
 }

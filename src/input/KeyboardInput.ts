@@ -1,19 +1,14 @@
 import type { AbilityAction } from './MobileControls';
 
 const KEY_ACTIONS: Record<string, AbilityAction> = {
-  KeyQ: 'cutter',
-  KeyJ: 'cutter',
   KeyE: 'repulse',
   KeyK: 'repulse',
-  KeyF: 'magnet',
-  KeyR: 'magnet',
-  KeyL: 'magnet',
 };
 
 /**
  * Desktop input: WASD / arrow keys, mouse steering (the player moves toward
- * the pointer), hold Space / Shift / left mouse button to boost, and
- * Q / E / F for the abilities.
+ * the pointer), hold Space / Shift / left mouse button to boost, and E or the
+ * right mouse button for Push.
  */
 export class KeyboardInput {
   private readonly keys = new Set<string>();

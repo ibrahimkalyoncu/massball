@@ -32,35 +32,40 @@ URL options for testing on a device: `?debug` (performance line), `?bots=99&worl
 | --- | --- | --- |
 | Move | Left thumb: floating 360° joystick | Mouse (move toward the pointer), WASD or arrow keys |
 | Boost (hold) | Large right button | Space, Shift or left mouse button |
-| Mass Cutter | Cut | Q |
 | Repulsion | Push | E or right mouse button |
-| Magnet | Magnet (number = stored magnets) | F |
 
-Multi-touch works: you can steer, hold boost and tap an ability at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
+There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
 
 ## How the game works
 
 - **Mass.** Players start at 100 mass, which is also the minimum. There is no maximum. Mass sets gravity strength, speed and what you can absorb. Neutral objects have mass 1, 10, 50 and 200.
 - **Gravity.** `F = G × (m1 × m2)^1.2 / (d² + softening²)`, with smooth fade-out at the edge of the source's range. Forces are summed as vectors for all pairs first, then everything moves together.
-- **Gravity ring.** The thin ring around each player is its real interaction range (the same function the physics uses). It is purple while a magnet is active, red for players that can absorb you, and fades when it is far away or small.
+- **Escape gets easier with distance.** The pull of a player that can absorb you is limited to 90% of your boost thrust when you touch it, and the limit falls to zero at the edge of its range. Close to it you need boost; past about half of its range your normal thrust is enough.
+- **Gravity ring.** The thin ring around each player is its real interaction range (the same function the physics uses). It is red for players that can absorb you, and fades when it is far away or small.
 - **Movement.** `speed = 240 × (100 / mass)^0.15`. Movement is a thrust force against drag, so you keep momentum.
 - **Boost.** ×2.8 speed while held, burns 5% of your mass per second as droplets behind you, stops at 100 mass, no cooldown.
 - **Absorption.** You absorb a body when your mass is at least 1.3× its mass and you overlap it. Mass, not radius, decides. The prey stretches into the absorber and the mass transfers exactly.
-- **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`, the color moves along the progression light blue → blue → green → yellow → orange → red → purple → dark.
-- **Mass Cutter** (5 s cooldown): removes 9% of a larger player in range; the cut mass sprays toward you as droplets. The target is protected from further cuts for 2.5 s.
+- **Shatter and regroup.** Every player you absorb hits you. The impact energy decides how much of you breaks off, as in planetary collisions: `Q = ½ × μ × v² / (m1 + m2)` with the reduced mass `μ = m1 × m2 / (m1 + m2)` and the closing speed `v`, then `broken share = 0.5 × Q / Q*` (at most 60%). A slow bite of a small player breaks little or nothing; a fast collision with a heavy prey breaks a lot. The pieces fly out, then steer back to you, and after 3 s all survivors rejoin. Meanwhile:
+  - anyone heavy enough can absorb your pieces, and that mass is lost for you,
+  - your core is smaller, so players that were too small before can absorb it,
+  - you cannot absorb players, and your pull no longer traps anyone.
+
+  A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
+- **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`, the color moves along the progression light blue → blue → green → yellow → orange → red → purple → dark. A shattered player keeps its level until its pieces are back.
 - **Repulsion** (7 s cooldown): pushes nearby bodies away (light bodies far, heavy bodies little, with recoil for you) and makes you unabsorbable for 1.5 s.
-- **Magnet**: collect purple power-ups (up to 3), activate to double your outgoing gravity for 8 s.
 - **Balance.** Large players decay slowly (0.3% per second of the mass above 500); the mass returns to the arena as droplets. New players spawn away from dangerous gravity fields with 3 s of protection.
 
 ## Design decisions to know
 
 These are deliberate and configurable in `src/core/GameConfig.ts`:
 
-- **Boost can always escape.** With the formula above, gravity grows much faster than thrust at high mass, so large players could trap others with no way out. The summed gravity on a player is limited to 70% of its boost thrust (`gravity.boostEscapeFraction`). Without boost you can still be trapped by a larger player.
+- **Boost can always escape, and distance helps.** With the formula above, gravity grows much faster than thrust at high mass, so large players could trap others with no way out, and the pull stayed at its limit over almost the whole range. Now one predator pulls at most `predatorPullAtContact × (1 − u)^predatorPullExponent` of your boost thrust, where `u` goes from 0 at contact to 1 at the edge of its range (`gravity.predatorPullAtContact` 0.9, `gravity.predatorPullExponent` 1.5). The sum of all pulls stays below 90% of the boost thrust (`gravity.boostEscapeFraction`).
+- **Shatter values.** All in `shatter`: `criticalSpecificEnergy` (Q*, lower = breaks more easily), `maxFraction`, `regroupTime`, the piece sizes and the return flight. Set `shatter.enabled` to false to turn the rule off. `npm run tune` prints the broken share for typical meals and speeds; `npx vitest run --config bench/vitest.config.ts bench/shatter-stats.test.ts --silent=false` prints shatter statistics of a 3-minute bot match.
 - **Only a predator can trap you.** Bodies that cannot absorb you (similar players, neutral objects) can together pull you with at most 55% of your normal thrust (`gravity.nonPredatorPullFactor`). Without this, two 100-mass players stuck together forever.
 - **Radius after compression.** The reference model used density ×4 per level, which puts every player back at the base radius at each level, so a 1.6M player looks like a new one. The default is ×2.5 (`compression.densityFactorPerLevel`): the radius still drops visibly at each collapse but grows slowly over the levels. Set it to 4 for the reference behavior.
 - **Light neutral objects.** Objects under 50 mass pull players but not other neutral objects; that pull is below about 2 units/s² and cost most of the CPU in dense clusters (`gravity.neutralSourceMinMassForNeutrals`, 0 = all pairs). Heavy neutral objects collide with other neutral objects so food does not pile up inside them.
-- **Own droplets.** For 6 s a boost droplet and the player that released it do not attract or absorb each other, so you cannot re-absorb your own trail. Mass Cutter droplets use 1.2 s, so the victim can race to take its mass back.
+- **Own droplets.** For 6 s a boost droplet and the player that released it do not attract or absorb each other, so you cannot re-absorb your own trail. Shatter pieces do not attract their owner either: they fly out, then steer back by themselves, so other players have a fair chance to take them.
+- **No shooting.** The earlier Mass Cutter and Magnet abilities were removed: the shatter rule gives small players their chance against big ones without a ranged attack.
 
 ## Project structure
 
@@ -69,8 +74,8 @@ src/
   core/        GameConfig (all balance values), World (simulation + tick order), GameLoop (fixed 30 Hz + interpolation),
                Game (client wiring), Events, Random (seeded), UrlOptions
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
-  entities/    Entity, Player, Particle (neutral objects), PowerUp
-  systems/     Movement, Boost, Combat (cutter, repulsion, magnet), Absorption, Compression, Decay, Spawn
+  entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
+  systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
   rendering/   Renderer, JellyRenderer (liquid bodies), GravityFieldRenderer (rings), GridRenderer (warped grid),
                NeutralRenderer (particles), Effects, Camera, Colors
@@ -89,9 +94,9 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 1. Capture the state (previous positions for interpolation), count down timers.
 2. Build the spatial hash.
 3. Compute and sum gravity for all pairs in range (force accumulators only).
-4. Boost state, movement thrust, abilities.
+4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends).
 5. Integrate acceleration, velocity and position for all bodies at once.
-6. Rebuild the hash; soft collisions, then absorption (detected first, applied together, heaviest first).
+6. Rebuild the hash; soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player.
 7. Decay, compression, spawns; apply all additions and removals.
 
 ### Liquid bodies
@@ -106,6 +111,8 @@ Measured with `npm run bench` (Node 26 on the development PC, simulation only, n
 | --- | --- | --- |
 | Default arena: 16 bots, about 1,500–3,400 bodies | 0.4 ms per tick | 0.9 ms |
 | Stress: 100 bots, about 11,000 bodies | 7.5 ms per tick | 9.9 ms |
+
+These numbers are from the version before the shatter rule. On the same PC under the same load, the stress scene of the shatter version ran at 26.7 ms per tick against 26.3 ms for the earlier version, so the rule costs about 1–2%. The absolute numbers depend a lot on the load of the PC (that comparison ran with a busy virus scanner).
 
 The budget at 30 Hz is 33 ms. In a desktop browser the default arena rendered at 120 fps with about 2 ms per frame. A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
 

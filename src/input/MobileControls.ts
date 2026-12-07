@@ -1,4 +1,4 @@
-export type AbilityAction = 'cutter' | 'repulse' | 'magnet';
+export type AbilityAction = 'repulse';
 
 interface ButtonState {
   el: HTMLButtonElement;
@@ -6,26 +6,20 @@ interface ButtonState {
 }
 
 /**
- * Right-thumb buttons: a large hold-to-boost button and three ability
- * buttons. Each button tracks its own pointer, so boost can be held while
- * the other thumb steers and while another finger taps an ability.
- * The buttons also work with a mouse.
+ * Right-thumb buttons: a large hold-to-boost button and the Push button.
+ * Each button tracks its own pointer, so boost can be held while the other
+ * thumb steers and while another finger taps Push. The buttons also work
+ * with a mouse.
  */
 export class MobileControls {
   boostHeld = false;
   private readonly queued = new Set<AbilityAction>();
   private readonly boostPointers = new Set<number>();
   private readonly buttons = new Map<AbilityAction | 'boost', ButtonState>();
-  private readonly magnetBadge: HTMLElement;
 
   constructor(root: HTMLElement) {
     const boost = this.createButton(root, 'boost', 'Boost', 'Space', 'btn-boost');
-    this.createButton(root, 'cutter', 'Cut', 'Q', 'btn-cutter');
     this.createButton(root, 'repulse', 'Push', 'E', 'btn-repulse');
-    const magnet = this.createButton(root, 'magnet', 'Magnet', 'F', 'btn-magnet');
-    this.magnetBadge = document.createElement('span');
-    this.magnetBadge.className = 'badge';
-    magnet.el.appendChild(this.magnetBadge);
 
     const press = (e: PointerEvent): void => {
       e.preventDefault();
@@ -46,7 +40,7 @@ export class MobileControls {
     boost.el.addEventListener('pointercancel', release);
     boost.el.addEventListener('lostpointercapture', release);
 
-    for (const action of ['cutter', 'repulse', 'magnet'] as const) {
+    for (const action of ['repulse'] as const) {
       const b = this.buttons.get(action);
       if (!b) continue;
       b.el.addEventListener('pointerdown', (e) => {
@@ -100,15 +94,6 @@ export class MobileControls {
     if (!b) return;
     b.el.classList.toggle('active', active);
     b.el.classList.toggle('disabled', !available);
-  }
-
-  setMagnetCount(count: number, activeFraction: number): void {
-    this.magnetBadge.textContent = count > 0 ? String(count) : '';
-    const b = this.buttons.get('magnet');
-    if (b) {
-      b.el.classList.toggle('active', activeFraction > 0);
-      b.el.style.setProperty('--active', String(activeFraction));
-    }
   }
 
   reset(): void {

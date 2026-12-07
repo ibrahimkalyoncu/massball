@@ -26,15 +26,19 @@ export class Player extends Entity {
   /** Consumed boost mass that is not yet released as a droplet. */
   boostDebt = 0;
 
-  cutterCooldown = 0;
   repulseCooldown = 0;
-  magnetTimer = 0;
-  magnets = 0;
 
   /** Protection timers (seconds). */
   spawnProtection = 0;
   repulseProtection = 0;
-  cutProtection = 0;
+
+  /**
+   * Seconds until the pieces of the last shatter are back. While it runs the
+   * player cannot absorb other players.
+   */
+  regroupTimer = 0;
+  /** Mass just before the last shatter (0 = no shatter in progress). */
+  shatterMass = 0;
 
   /** Values the movement system computes once per tick. */
   maxSpeed = 0;
@@ -55,8 +59,9 @@ export class Player extends Entity {
     this.stats = { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0 };
   }
 
-  get magnetActive(): boolean {
-    return this.magnetTimer > 0;
+  /** True while the pieces of a shatter are still out. */
+  get regrouping(): boolean {
+    return this.regroupTimer > 0;
   }
 
   /** True while the player cannot be absorbed. */

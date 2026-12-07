@@ -10,14 +10,12 @@ import type { PlayerCommand } from '../input/PlayerCommand';
  * JSON keeps the first version easy to debug. A binary encoding (for example
  * MessagePack or a custom layout) can replace it without changing the shapes.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Button bit flags in an input message. */
 export const Buttons = {
   Boost: 1,
-  Cutter: 2,
-  Repulse: 4,
-  Magnet: 8,
+  Repulse: 2,
 } as const;
 
 export type ClientMessage =
@@ -35,7 +33,7 @@ export interface PlayerState {
   vy: number;
   mass: number;
   level: number;
-  /** Bit 0 boosting, bit 1 magnet active, bit 2 absorb-protected. */
+  /** Bit 0 boosting, bit 1 regrouping after a shatter, bit 2 absorb-protected. */
   flags: number;
 }
 
@@ -63,9 +61,7 @@ export type ServerMessage =
 export function encodeInput(cmd: PlayerCommand, seq: number): ClientMessage {
   let buttons = 0;
   if (cmd.boost) buttons |= Buttons.Boost;
-  if (cmd.cutter) buttons |= Buttons.Cutter;
   if (cmd.repulse) buttons |= Buttons.Repulse;
-  if (cmd.magnet) buttons |= Buttons.Magnet;
   // Two decimals are enough for a direction and keep messages small.
   return { t: 'input', seq, mx: Math.round(cmd.moveX * 100) / 100, my: Math.round(cmd.moveY * 100) / 100, buttons };
 }
@@ -77,9 +73,7 @@ export function applyInput(msg: Extract<ClientMessage, { t: 'input' }>, cmd: Pla
   cmd.moveX = msg.mx * s;
   cmd.moveY = msg.my * s;
   cmd.boost = (msg.buttons & Buttons.Boost) !== 0;
-  if (msg.buttons & Buttons.Cutter) cmd.cutter = true;
   if (msg.buttons & Buttons.Repulse) cmd.repulse = true;
-  if (msg.buttons & Buttons.Magnet) cmd.magnet = true;
 }
 
 /** Server side: the player part of a snapshot. */
@@ -93,6 +87,6 @@ export function snapshotPlayers(world: World): PlayerState[] {
     vy: Math.round(p.vy),
     mass: Math.round(p.mass * 100) / 100,
     level: p.compressionLevel,
-    flags: (p.boosting ? 1 : 0) | (p.magnetActive ? 2 : 0) | (p.absorbProtected ? 4 : 0),
+    flags: (p.boosting ? 1 : 0) | (p.regrouping ? 2 : 0) | (p.absorbProtected ? 4 : 0),
   }));
 }

@@ -1,7 +1,7 @@
 import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
 import type { Player } from '../entities/Player';
-import { gravityMultiplier, gravityRange } from './MassModel';
+import { gravityMultiplier, gravityRange, predatorPullLimit } from './MassModel';
 
 const neighbors: number[] = [];
 
@@ -24,7 +24,7 @@ export function prepareGravity(world: World): void {
     if (e.kind === Kind.Player) {
       const p = e as Player;
       e.gravityRange = gravityRange(e.mass, p.compressionLevel, cfg);
-      e.gravityMultiplier = gravityMultiplier(p.compressionLevel, p.magnetActive, cfg);
+      e.gravityMultiplier = gravityMultiplier(p.compressionLevel, cfg);
     } else {
       e.gravityRange = gravityRange(e.mass, 0, cfg);
       e.gravityMultiplier = 1;
@@ -38,8 +38,16 @@ export function prepareGravity(world: World): void {
  *   F = G * (m1 * m2)^exponent / (d² + softening²)
  *
  * The force on a target uses the multiplier, the range and the softening of
- * the SOURCE, so a magnet doubles outgoing gravity only. Gravity fades to zero
- * at the edge of the source's range.
+ * the SOURCE, so compression raises outgoing gravity only. Gravity fades to
+ * zero at the edge of the source's range.
+ *
+ * Limits on players (game rules, not physics):
+ *  - one predator (a player that can absorb the target) pulls at most
+ *    `predatorPullLimit`: strong at contact, weaker with every unit of
+ *    distance, so a player far out escapes even without boost;
+ *  - bodies that cannot absorb the target pull it together with at most a
+ *    fraction of its normal thrust;
+ *  - the sum never exceeds a fraction of the boost thrust.
  *
  * Forces only accumulate here. Nothing moves until the integrator runs, so the
  * result does not depend on the order of the entities.
@@ -124,13 +132,16 @@ function addPull(s: Entity, t: Entity, world: World): void {
   let force = ((g.G * s.massPow * s.gravityMultiplier * t.massPow) / (d2 + s.softening2)) * falloff;
 
   if (t.kind === Kind.Player) {
-    const canAbsorb = s.kind === Kind.Player && s.mass >= t.mass * world.config.absorption.ratio;
-    if (!canAbsorb) {
+    const predator =
+      s.kind === Kind.Player && s.mass >= t.mass * world.config.absorption.ratio && (s as Player).regroupTimer <= 0;
+    if (!predator) {
       const inv = force / d;
       t.nfx += dx * inv;
       t.nfy += dy * inv;
       return;
     }
+    const limit = predatorPullLimit(d, s.radius + t.radius, range, (t as Player).boostThrustAccel, world.config) * t.mass;
+    if (force > limit) force = limit;
   } else if (s.kind !== Kind.Player) {
     force *= g.neutralMutualScale;
   }

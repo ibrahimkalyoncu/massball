@@ -9,46 +9,47 @@ import {
   playerMaxSpeed,
   playerRadius,
   neutralRadius,
+  predatorPullLimit,
   rangeFalloff,
   thrustForTerminalSpeed,
 } from '../src/physics/MassModel';
+import { shatterFraction } from '../src/systems/ShatterSystem';
 
 /**
- * Prints the numbers that decide how the game feels: for a predator of a
- * given mass, how far away a prey of a given mass is trapped (gravity
- * stronger than its thrust) with and without boost.
+ * Prints the numbers that decide how the game feels:
+ *  - for a predator and a prey, the pull at points between contact and the
+ *    edge of the range, compared with the prey's thrust and boost thrust,
+ *  - how much a player breaks when it absorbs another one.
  * Run: npm run tune
  */
-test('gravity tuning table', () => {
+test('gravity and shatter tuning table', () => {
   const cfg = createConfig();
   const dt = 1 / cfg.simulation.tickRate;
   const g = cfg.gravity;
 
+  const thrustOf = (m: number): { thrust: number; boost: number } => ({
+    thrust: thrustForTerminalSpeed(playerMaxSpeed(m, cfg), playerDrag(m, cfg), dt),
+    boost: thrustForTerminalSpeed(playerMaxSpeed(m, cfg) * cfg.boost.speedMultiplier, playerDrag(m, cfg) * cfg.boost.dragMultiplier, dt),
+  });
+
+  /** Pull (acceleration) of predator `src` on prey `tgt` at distance d. */
   const pull = (src: number, tgt: number, d: number): number => {
-    const level = getCompressionLevel(src, cfg);
-    const r = playerRadius(src, level, cfg) * g.softeningRadiusFactor;
-    const soft = Math.sqrt(g.softening * g.softening + r * r);
-    const range = gravityRange(src, level, cfg);
-    let a =
-      (gravityForce(src, tgt, d, soft, cfg) * gravityMultiplier(level, false, cfg) * rangeFalloff(d, range, g.edgeFadeFraction)) /
-      tgt;
-    const canAbsorb = src >= tgt * cfg.absorption.ratio;
-    const thrust = thrustForTerminalSpeed(playerMaxSpeed(tgt, cfg), playerDrag(tgt, cfg), dt);
-    if (!canAbsorb) a = Math.min(a, g.nonPredatorPullFactor * thrust);
-    const boost = thrustForTerminalSpeed(
-      playerMaxSpeed(tgt, cfg) * cfg.boost.speedMultiplier,
-      playerDrag(tgt, cfg) * cfg.boost.dragMultiplier,
-      dt,
-    );
+    const ls = getCompressionLevel(src, cfg);
+    const rs = playerRadius(src, ls, cfg);
+    const rt = playerRadius(tgt, getCompressionLevel(tgt, cfg), cfg);
+    const soft = Math.sqrt(g.softening * g.softening + (rs * g.softeningRadiusFactor) ** 2);
+    const range = gravityRange(src, ls, cfg);
+    let a = (gravityForce(src, tgt, d, soft, cfg) * gravityMultiplier(ls, cfg) * rangeFalloff(d, range, g.edgeFadeFraction)) / tgt;
+    const { boost } = thrustOf(tgt);
+    a = Math.min(a, predatorPullLimit(d, rs + rt, range, boost, cfg));
     return Math.min(a, g.maxPlayerAccel, g.boostEscapeFraction * boost);
   };
 
   const rows: string[] = [];
-  rows.push('src mass | tgt mass | range | radius | trap r (no boost) | trap r (boost) | pull@contact');
+  rows.push('PREDATOR PULL on the prey, as % of its normal thrust (>100% = boost needed), from contact to the range edge');
+  rows.push('src mass | tgt mass | range | contact | 0% | 25% | 50% | 75% | free escape from');
   const pairs: [number, number][] = [
-    [100, 100],
     [200, 100],
-    [400, 100],
     [1600, 100],
     [1600, 400],
     [6400, 400],
@@ -57,41 +58,40 @@ test('gravity tuning table', () => {
     [1638400, 25600],
   ];
   for (const [src, tgt] of pairs) {
-    const level = getCompressionLevel(src, cfg);
-    const range = gravityRange(src, level, cfg);
-    const thrust = thrustForTerminalSpeed(playerMaxSpeed(tgt, cfg), playerDrag(tgt, cfg), dt);
-    const boostThrust = thrustForTerminalSpeed(
-      playerMaxSpeed(tgt, cfg) * cfg.boost.speedMultiplier,
-      playerDrag(tgt, cfg) * cfg.boost.dragMultiplier,
-      dt,
-    );
-    let trap = 0;
-    let trapBoost = 0;
-    for (let d = range; d > 0; d -= 2) {
-      const a = pull(src, tgt, d);
-      if (!trap && a > thrust) trap = d;
-      if (!trapBoost && a > boostThrust) trapBoost = d;
+    const ls = getCompressionLevel(src, cfg);
+    const range = gravityRange(src, ls, cfg);
+    const contact = playerRadius(src, ls, cfg) + playerRadius(tgt, getCompressionLevel(tgt, cfg), cfg);
+    const { thrust } = thrustOf(tgt);
+    const at = (f: number): string => `${Math.round((pull(src, tgt, contact + (range - contact) * f) / thrust) * 100)}%`;
+    let free = range;
+    for (let d = contact; d <= range; d += 2) {
+      if (pull(src, tgt, d) < thrust) {
+        free = d;
+        break;
+      }
     }
-    const rs = playerRadius(src, level, cfg);
-    const rt = playerRadius(tgt, getCompressionLevel(tgt, cfg), cfg);
-    rows.push(
-      `${src} | ${tgt} | ${range.toFixed(0)} | ${rs.toFixed(1)} | ${trap} (thrust ${thrust.toFixed(0)}) | ${trapBoost.toFixed(0)} (boost ${boostThrust.toFixed(0)}) | ${pull(src, tgt, rs + rt).toFixed(0)}`,
-    );
+    rows.push(`${src} | ${tgt} | ${range.toFixed(0)} | ${contact.toFixed(0)} | ${at(0)} | ${at(0.25)} | ${at(0.5)} | ${at(0.75)} | ${free.toFixed(0)} (${Math.round(((free - contact) / (range - contact)) * 100)}%)`);
   }
 
   rows.push('');
-  rows.push('pellet pull from a player (mass -> accel at 60 / 120 / 200 units)');
-  for (const src of [100, 400, 1600, 25600]) {
-    const level = getCompressionLevel(src, cfg);
-    const r = playerRadius(src, level, cfg);
-    const soft = Math.sqrt(g.softening ** 2 + r * r);
-    const range = gravityRange(src, level, cfg);
-    const at = (d: number): string =>
-      Math.min(
-        g.maxNeutralAccel,
-        gravityForce(src, 1, d, soft, cfg) * gravityMultiplier(level, false, cfg) * rangeFalloff(d, range, g.edgeFadeFraction),
-      ).toFixed(0);
-    rows.push(`${src}: ${at(60)} / ${at(120)} / ${at(200)}`);
+  rows.push('SHATTER: broken share when the absorber eats the prey at a closing speed');
+  rows.push('absorber | prey | 150 u/s | 300 u/s | 600 u/s | 900 u/s');
+  const meals: [number, number][] = [
+    [130, 100],
+    [200, 100],
+    [1000, 100],
+    [1000, 700],
+    [10000, 100],
+    [10000, 2000],
+    [100000, 1000],
+  ];
+  for (const [a, b] of meals) {
+    const at = (v: number): string => {
+      const f = shatterFraction(a, b, v, cfg);
+      const broken = f * (a + b);
+      return broken < cfg.shatter.minBrokenMass ? '-' : `${Math.round(f * 100)}% (${Math.round(broken)})`;
+    };
+    rows.push(`${a} | ${b} | ${at(150)} | ${at(300)} | ${at(600)} | ${at(900)}`);
   }
 
   rows.push('');

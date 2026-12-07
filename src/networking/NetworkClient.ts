@@ -22,9 +22,7 @@ export class LocalTransport {
     p.command.moveX = cmd.moveX;
     p.command.moveY = cmd.moveY;
     p.command.boost = cmd.boost;
-    p.command.cutter ||= cmd.cutter;
     p.command.repulse ||= cmd.repulse;
-    p.command.magnet ||= cmd.magnet;
     clearOneShots(cmd);
   }
 

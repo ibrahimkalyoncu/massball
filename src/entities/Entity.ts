@@ -1,7 +1,6 @@
 export const Kind = {
   Player: 0,
   Neutral: 1,
-  PowerUp: 2,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -49,8 +48,9 @@ export class Entity {
   softening2 = 0;
 
   /**
-   * Droplets remember who released them. For `ownerImmune` seconds the owner
-   * does not attract or absorb them, so they can leave its gravity well.
+   * Droplets and shatter pieces remember who released them. For `ownerImmune`
+   * seconds the owner does not attract them, and it does not absorb droplets,
+   * so they can leave its gravity well.
    */
   ownerId = -1;
   ownerImmune = 0;

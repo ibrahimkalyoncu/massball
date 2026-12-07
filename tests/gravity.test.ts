@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { World } from '../src/core/World';
 import type { Entity } from '../src/entities/Entity';
 import { accumulateGravity, prepareGravity } from '../src/physics/GravitySystem';
-import { gravityMultiplier, gravityRange, playerRadius, rangeFalloff } from '../src/physics/MassModel';
+import { gravityMultiplier, gravityRange, playerRadius, predatorPullLimit, rangeFalloff } from '../src/physics/MassModel';
 import { prepareMovement } from '../src/systems/MovementSystem';
 import { addNeutral, CENTER, testWorld } from './helpers';
 
@@ -86,27 +86,11 @@ describe('gravity', () => {
     forward.forEach((v, i) => expect(v).toBeCloseTo(backward[i], 6));
   });
 
-  it('magnet doubles outgoing gravity but not incoming gravity', () => {
-    const run = (magnet: boolean): { onTarget: number; onSource: number } => {
-      const world = testWorld();
-      const s = world.createPlayer('s', true, 200, CENTER, CENTER);
-      if (magnet) s.magnetTimer = 5;
-      const t = addNeutral(world, CENTER + 150, CENTER, 1);
-      computeGravity(world);
-      return { onTarget: Math.abs(t.gx), onSource: Math.abs(s.gx) };
-    };
-    const off = run(false);
-    const on = run(true);
-    expect(on.onTarget / off.onTarget).toBeCloseTo(2, 6);
-    expect(on.onSource).toBeCloseTo(off.onSource, 9);
-  });
-
   it('compression level raises outgoing gravity by 1.25 per level', () => {
     const cfg = testWorld().config;
-    expect(gravityMultiplier(0, false, cfg)).toBe(1);
-    expect(gravityMultiplier(1, false, cfg)).toBeCloseTo(1.25);
-    expect(gravityMultiplier(3, false, cfg)).toBeCloseTo(1.25 ** 3);
-    expect(gravityMultiplier(2, true, cfg)).toBeCloseTo(1.25 ** 2 * 2);
+    expect(gravityMultiplier(0, cfg)).toBe(1);
+    expect(gravityMultiplier(1, cfg)).toBeCloseTo(1.25);
+    expect(gravityMultiplier(3, cfg)).toBeCloseTo(1.25 ** 3);
   });
 
   it('has no effect outside the range and fades smoothly toward the edge', () => {
@@ -137,14 +121,49 @@ describe('gravity', () => {
     expect(gravityRange(1600, 0, world.config)).toBeGreaterThan(gravityRange(100, 0, world.config));
   });
 
-  it('limits gravity on a player so that boost can always escape', () => {
+  it('lets boost escape a giant even at contact', () => {
     const world = testWorld();
-    world.createPlayer('giant', true, 200_000, CENTER, CENTER);
-    const small = world.createPlayer('small', true, 400, CENTER + 120, CENTER);
+    const giant = world.createPlayer('giant', true, 200_000, CENTER, CENTER);
+    const small = world.createPlayer('small', true, 400, CENTER + giant.radius + 30, CENTER);
     computeGravity(world);
     const pull = Math.hypot(small.gx, small.gy);
     expect(pull).toBeGreaterThan(small.thrustAccel); // trapped without boost
-    expect(pull).toBeLessThanOrEqual(world.config.gravity.boostEscapeFraction * small.boostThrustAccel + 1e-6);
+    expect(pull).toBeLessThan(small.boostThrustAccel); // boost still gets out
+    expect(pull).toBeLessThanOrEqual(world.config.gravity.predatorPullAtContact * small.boostThrustAccel + 1e-6);
+  });
+
+  it('makes a predator pull weaker with every unit of distance, so far out you escape without boost', () => {
+    const pullAt = (fraction: number): { pull: number; thrust: number } => {
+      const world = testWorld();
+      const giant = world.createPlayer('giant', true, 50_000, CENTER, CENTER);
+      const range = gravityRange(giant.mass, giant.compressionLevel, world.config);
+      const contact = giant.radius + playerRadius(400, 1, world.config);
+      const d = contact + (range - contact) * fraction;
+      const small = world.createPlayer('small', true, 400, CENTER + d, CENTER);
+      computeGravity(world);
+      return { pull: Math.hypot(small.gx, small.gy), thrust: small.thrustAccel };
+    };
+    const samples = [0.02, 0.25, 0.5, 0.75, 0.95].map(pullAt);
+    for (let i = 1; i < samples.length; i++) expect(samples[i].pull).toBeLessThan(samples[i - 1].pull);
+    expect(samples[0].pull).toBeGreaterThan(samples[0].thrust); // close: boost needed
+    expect(samples[3].pull).toBeLessThan(samples[3].thrust); // last quarter: normal thrust is enough
+  });
+
+  it('computes the predator pull limit from contact to the edge of the range', () => {
+    const cfg = testWorld().config;
+    expect(predatorPullLimit(50, 50, 500, 1000, cfg)).toBeCloseTo(cfg.gravity.predatorPullAtContact * 1000, 9);
+    expect(predatorPullLimit(10, 50, 500, 1000, cfg)).toBeCloseTo(cfg.gravity.predatorPullAtContact * 1000, 9);
+    expect(predatorPullLimit(500, 50, 500, 1000, cfg)).toBe(0);
+    expect(predatorPullLimit(275, 50, 500, 1000, cfg)).toBeCloseTo(cfg.gravity.predatorPullAtContact * 0.5 ** cfg.gravity.predatorPullExponent * 1000, 9);
+  });
+
+  it('does not let a shattered player trap others while it regroups', () => {
+    const world = testWorld();
+    const giant = world.createPlayer('giant', true, 50_000, CENTER, CENTER);
+    giant.regroupTimer = 2;
+    const small = world.createPlayer('small', true, 400, CENTER + giant.radius + 40, CENTER);
+    computeGravity(world);
+    expect(Math.hypot(small.gx, small.gy)).toBeLessThanOrEqual(world.config.gravity.nonPredatorPullFactor * small.thrustAccel + 1e-6);
   });
 
   it('lets only a body that can absorb a player pull it harder than its own thrust', () => {

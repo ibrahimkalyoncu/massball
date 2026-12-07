@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { GameConfig } from '../src/core/GameConfig';
 import { addNeutral, CENTER, testWorld } from './helpers';
+
+/** These tests check the absorption rules alone (shatter.test.ts covers the impact). */
+const noShatter = (c: GameConfig): void => {
+  c.shatter.enabled = false;
+};
 
 describe('absorption', () => {
   it('needs a mass ratio of 1.3', () => {
@@ -19,7 +25,7 @@ describe('absorption', () => {
   });
 
   it('transfers exactly the prey mass between players', () => {
-    const world = testWorld();
+    const world = testWorld(noShatter);
     const big = world.createPlayer('big', true, 300, CENTER, CENTER);
     const small = world.createPlayer('small', true, 150, CENTER + 2, CENTER);
     const total = world.totalMass();
@@ -33,7 +39,7 @@ describe('absorption', () => {
   });
 
   it('depends on mass, not on the visual radius', () => {
-    const world = testWorld();
+    const world = testWorld(noShatter);
     // A compressed player: heavier but with a smaller radius than its prey.
     const dense = world.createPlayer('dense', true, 1700, CENTER, CENTER);
     const fluffy = world.createPlayer('fluffy', true, 1250, CENTER + 3, CENTER);
@@ -53,7 +59,7 @@ describe('absorption', () => {
   });
 
   it('applies all absorptions of a tick together: an absorbed absorber absorbs nothing', () => {
-    const world = testWorld();
+    const world = testWorld(noShatter);
     const giant = world.createPlayer('giant', true, 2000, CENTER, CENTER);
     const mid = world.createPlayer('mid', true, 300, CENTER + 4, CENTER);
     const tiny = world.createPlayer('tiny', true, 100, CENTER + 6, CENTER + 2);
