@@ -1,6 +1,3 @@
-import { COLOR_PROGRESSION, type GameConfig } from '../core/GameConfig';
-import { compressionProgress } from '../physics/MassModel';
-
 export function lerpColor(a: number, b: number, t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
   const ar = (a >> 16) & 0xff;
@@ -31,15 +28,39 @@ export function luminance(color: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Hue 0..1, saturation 0..1, lightness 0..1 to 0xRRGGBB. */
+export function hsl(h: number, s: number, l: number): number {
+  const hh = ((h % 1) + 1) % 1;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number): number => {
+    const k = (n + hh * 12) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return (f(0) << 16) | (f(8) << 8) | f(4);
+}
+
 /**
- * Player color: the palette entry of the current compression level, moving
- * smoothly toward the next entry as the mass approaches the next threshold.
+ * Compression level colors: the level badge on the body, the glow around it
+ * and the HUD. From level 7 on, the glow cycles through all colors.
  */
-export function playerColor(mass: number, level: number, cfg: GameConfig): number {
-  const last = COLOR_PROGRESSION.length - 1;
-  if (level >= last) return COLOR_PROGRESSION[last];
-  const t = compressionProgress(mass, level, cfg);
-  return lerpColor(COLOR_PROGRESSION[level], COLOR_PROGRESSION[level + 1], t);
+export const LEVEL_COLORS: readonly number[] = [
+  0xe6e9f5, // 0 silver
+  0x46e8ff, // 1 cyan
+  0x6dff7a, // 2 green
+  0xffd84a, // 3 gold
+  0xff9a3c, // 4 orange
+  0xff4d6d, // 5 red
+  0xc46bff, // 6 violet
+];
+
+export function levelColor(level: number, time = 0): number {
+  if (level < LEVEL_COLORS.length) return LEVEL_COLORS[Math.max(0, level)];
+  return hsl(time * 0.25 + level * 0.13, 1, 0.65);
+}
+
+/** Text color that is readable on `background`. */
+export function textOn(background: number): number {
+  return luminance(background) > 0.6 ? 0x1c1440 : 0xffffff;
 }
 
 export function toCss(color: number): string {

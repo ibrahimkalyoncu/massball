@@ -10,7 +10,7 @@ import type { PlayerCommand } from '../input/PlayerCommand';
  * JSON keeps the first version easy to debug. A binary encoding (for example
  * MessagePack or a custom layout) can replace it without changing the shapes.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Button bit flags in an input message. */
 export const Buttons = {
@@ -27,6 +27,8 @@ export type ClientMessage =
 export interface PlayerState {
   id: number;
   name: string;
+  /** Body color: an index into SLIME_COLORS. */
+  skin: number;
   x: number;
   y: number;
   vx: number;
@@ -81,6 +83,7 @@ export function snapshotPlayers(world: World): PlayerState[] {
   return world.players.map((p) => ({
     id: p.id,
     name: p.name,
+    skin: p.skin,
     x: Math.round(p.x * 10) / 10,
     y: Math.round(p.y * 10) / 10,
     vx: Math.round(p.vx),

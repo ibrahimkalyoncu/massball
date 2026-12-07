@@ -12,6 +12,8 @@ export interface PlayerStats {
 export class Player extends Entity {
   name: string;
   readonly isBot: boolean;
+  /** Index into SLIME_COLORS; `color` is that entry. Set when the player spawns. */
+  skin = 0;
 
   command: PlayerCommand = createCommand();
 
@@ -53,7 +55,7 @@ export class Player extends Entity {
   stats: PlayerStats;
 
   constructor(id: number, name: string, isBot: boolean, mass: number, time: number) {
-    super(id, Kind.Player, mass, 0x83c9f4);
+    super(id, Kind.Player, mass, 0x8ef03c);
     this.name = name;
     this.isBot = isBot;
     this.stats = { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0 };

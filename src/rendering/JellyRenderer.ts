@@ -234,17 +234,57 @@ export class JellyBody {
     }
   }
 
-  /** Adds the outline as a smooth closed path (quadratic curves through midpoints). */
-  tracePath(g: Graphics, x: number, y: number, scale = 1): void {
+  /**
+   * Distance from the center to the outline in direction `angle` (radians), as
+   * a factor of the displayed radius. Details on the body (eyes, spots,
+   * highlights) use it to stay inside the outline when the body deforms.
+   */
+  edge(angle: number): number {
+    const n = this.n;
+    let f = (angle / (Math.PI * 2)) * n;
+    f -= Math.floor(f / n) * n;
+    const i = Math.floor(f);
+    const t = f - i;
+    const a = this.off[i % n];
+    const b = this.off[(i + 1) % n];
+    return 1 + a + (b - a) * t;
+  }
+
+  /**
+   * Adds the outline as a closed polygon. It follows quadratic curves through
+   * the midpoints of the perimeter points: with `fine`, each curve adds its
+   * midpoint and its end (2n vertices), otherwise only its end (n vertices).
+   * The vertices are computed here, because the adaptive curve subdivision of
+   * the graphics library makes many more of them, and filling them costs time
+   * on phones.
+   */
+  tracePath(g: Graphics, x: number, y: number, scale = 1, fine = true): void {
     const n = this.n;
     const R = this.radius * scale;
-    const px = (i: number): number => x + this.cos[i] * R * (1 + this.off[i]);
-    const py = (i: number): number => y + this.sin[i] * R * (1 + this.off[i]);
+    const cos = this.cos;
+    const sin = this.sin;
+    const off = this.off;
     const last = n - 1;
-    g.moveTo((px(last) + px(0)) / 2, (py(last) + py(0)) / 2);
+    let ax = x + cos[last] * R * (1 + off[last]);
+    let ay = y + sin[last] * R * (1 + off[last]);
+    let bx = x + cos[0] * R * (1 + off[0]);
+    let by = y + sin[0] * R * (1 + off[0]);
+    let mx = (ax + bx) * 0.5;
+    let my = (ay + by) * 0.5;
+    g.moveTo(mx, my);
     for (let i = 0; i < n; i++) {
       const j = i === last ? 0 : i + 1;
-      g.quadraticCurveTo(px(i), py(i), (px(i) + px(j)) / 2, (py(i) + py(j)) / 2);
+      ax = bx;
+      ay = by;
+      bx = x + cos[j] * R * (1 + off[j]);
+      by = y + sin[j] * R * (1 + off[j]);
+      const nx = (ax + bx) * 0.5;
+      const ny = (ay + by) * 0.5;
+      // Point of the curve (start m, control a, end n) at t = 0.5.
+      if (fine) g.lineTo(0.25 * mx + 0.5 * ax + 0.25 * nx, 0.25 * my + 0.5 * ay + 0.25 * ny);
+      if (i < last) g.lineTo(nx, ny);
+      mx = nx;
+      my = ny;
     }
     g.closePath();
   }

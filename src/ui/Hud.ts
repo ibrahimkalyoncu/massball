@@ -2,17 +2,20 @@ import type { GameConfig } from '../core/GameConfig';
 import type { World } from '../core/World';
 import type { Player } from '../entities/Player';
 import { compressionProgress, thresholdForLevel } from '../physics/MassModel';
-import { playerColor, toCss } from '../rendering/Colors';
+import { levelColor, textOn, toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass } from './format';
 
+/** Tone of a short message: the color of its frame. */
+export type ToastTone = 'info' | 'good' | 'bad' | 'level';
+
 /**
- * Small, unobtrusive DOM HUD: mass and compression level (top left),
- * leaderboard (top right), short messages (top center) and an optional
- * debug line.
+ * DOM HUD: mass and compression level (top left), leaderboard (top right),
+ * short messages (top center) and an optional debug line.
  */
 export class Hud {
   private readonly root: HTMLElement;
   private readonly massEl: HTMLElement;
+  private readonly dotEl: HTMLElement;
   private readonly levelEl: HTMLElement;
   private readonly progressEl: HTMLElement;
   private readonly nextEl: HTMLElement;
@@ -30,7 +33,7 @@ export class Hud {
     this.root.id = 'hud';
     this.root.innerHTML = `
       <div class="hud-stats">
-        <div class="hud-mass"><span class="value">100</span><span class="unit">mass</span></div>
+        <div class="hud-mass"><span class="dot"></span><span class="value">100</span><span class="unit">mass</span></div>
         <div class="hud-level">
           <span class="chip">L0</span>
           <span class="bar"><span class="fill"></span></span>
@@ -48,6 +51,7 @@ export class Hud {
       return el;
     };
     this.massEl = q('.hud-mass .value');
+    this.dotEl = q('.hud-mass .dot');
     this.levelEl = q('.hud-level .chip');
     this.progressEl = q('.hud-level .fill');
     this.nextEl = q('.hud-level .next');
@@ -66,10 +70,13 @@ export class Hud {
     if (local) {
       const cfg = this.cfg;
       const level = local.compressionLevel;
-      const color = toCss(playerColor(local.mass, level, cfg));
+      const lc = levelColor(level, world.time);
+      const color = toCss(lc);
+      this.dotEl.style.background = toCss(local.color);
       this.massEl.textContent = formatMass(local.mass);
       this.levelEl.textContent = `L${level}`;
       this.levelEl.style.background = color;
+      this.levelEl.style.color = toCss(textOn(lc));
       const progress = compressionProgress(local.mass, level, cfg);
       this.progressEl.style.width = `${(progress * 100).toFixed(1)}%`;
       this.progressEl.style.background = color;
@@ -101,13 +108,13 @@ export class Hud {
     let html = top
       .map((p, i) => {
         const me = local && p.id === local.id ? ' class="me"' : '';
-        return `<li${me}><span class="rank">${i + 1}</span><span class="name">${escapeHtml(p.name)}</span><span class="mass">${formatMass(p.mass)}</span></li>`;
+        return `<li${me}><span class="rank">${i + 1}</span>${dot(p)}<span class="name">${escapeHtml(p.name)}</span><span class="mass">${formatMass(p.mass)}</span></li>`;
       })
       .join('');
     if (local && !top.includes(local)) {
       const rank = sorted.indexOf(local) + 1;
       if (rank > 0) {
-        html += `<li class="me"><span class="rank">${rank}</span><span class="name">${escapeHtml(local.name)}</span><span class="mass">${formatMass(local.mass)}</span></li>`;
+        html += `<li class="me"><span class="rank">${rank}</span>${dot(local)}<span class="name">${escapeHtml(local.name)}</span><span class="mass">${formatMass(local.mass)}</span></li>`;
       }
     }
     if (html !== this.lastBoard) {
@@ -116,8 +123,9 @@ export class Hud {
     }
   }
 
-  toast(text: string, seconds = 1.8): void {
+  toast(text: string, seconds = 1.8, tone: ToastTone = 'info'): void {
     this.toastEl.textContent = text;
+    this.toastEl.dataset.tone = tone;
     this.toastEl.classList.add('visible');
     this.toastTimer = seconds;
   }
@@ -126,4 +134,8 @@ export class Hud {
     this.debugEl.style.display = text ? 'block' : 'none';
     if (text) this.debugEl.textContent = text;
   }
+}
+
+function dot(p: Player): string {
+  return `<span class="dot" style="background:${toCss(p.color)}"></span>`;
 }

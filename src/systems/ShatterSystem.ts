@@ -1,4 +1,4 @@
-import { COLOR_PROGRESSION, type GameConfig } from '../core/GameConfig';
+import type { GameConfig } from '../core/GameConfig';
 import type { World } from '../core/World';
 import type { Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
@@ -82,7 +82,7 @@ export function shatterPlayer(world: World, p: Player, fraction: number, dirX: n
   refreshPlayerDerived(world, p);
 
   const level = p.compressionLevel;
-  const color = COLOR_PROGRESSION[Math.min(level, COLOR_PROGRESSION.length - 1)];
+  const color = p.color;
   const baseAngle = Math.atan2(ny, nx);
   const speed0 = s.scatterSpeed + impactSpeed * s.scatterImpactFactor;
   let px = 0;
@@ -119,7 +119,7 @@ export function shatterPlayer(world: World, p: Player, fraction: number, dirX: n
       const dy = Math.sin(angle);
       const speed = speed0 * rng.range(0.9, 1.6);
       const dist = p.radius + r + 2;
-      const d = world.spawnDroplet(p.x + dx * dist, p.y + dy * dist, dx * speed, dy * speed, each, p.id, s.flyOutTime + 0.7, cfg.neutrals.dropletColor);
+      const d = world.spawnDroplet(p.x + dx * dist, p.y + dy * dist, dx * speed, dy * speed, each, p.id, s.flyOutTime + 0.7, color);
       spawned.push(d);
       px += each * dx * speed;
       py += each * dy * speed;

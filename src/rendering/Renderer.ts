@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 // Shader and particle code without eval(), so the game also runs under a
 // strict Content Security Policy (for example inside an embedding frame).
 import 'pixi.js/unsafe-eval';
@@ -8,18 +8,15 @@ import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { canAbsorb } from '../physics/CollisionSystem';
+import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
-import { darken, lerpColor, luminance, playerColor } from './Colors';
+import { levelColor, textOn } from './Colors';
 import { Effects } from './Effects';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
-import { GridRenderer, type WarpSource } from './GridRenderer';
-import { JellyBody, type JellyContact, type JellyInput } from './JellyRenderer';
+import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
-
-interface PlayerVisual {
-  jelly: JellyBody;
-  color: number;
-}
+import { drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual } from './SlimeRenderer';
+import { createSoftDiscTexture } from './Textures';
 
 interface PlayerGhost {
   jelly: JellyBody;
@@ -40,9 +37,13 @@ export interface ViewTarget {
   snap?: boolean;
 }
 
-const REPULSE_COLOR = 0x4fb6e8;
-const THREAT_COLOR = 0xe74c55;
-const SHATTER_COLOR = 0xe74c55;
+const REPULSE_COLOR = 0x5ef2ff;
+const SHATTER_COLOR = 0xff4d6d;
+const BADGE_RING = 0x1c1440;
+/** Half size (pixels) of the soft disc texture under the bodies. */
+const DISC_HALF = 64;
+/** Direction of the level badge on the body (top right). */
+const BADGE_ANGLE = -0.8;
 
 /**
  * Draws the world with PixiJS. It reads the simulation state and never
@@ -59,28 +60,44 @@ export class Renderer {
 
   private readonly worldLayer = new Container();
   private readonly labelLayer = new Container();
-  private readonly grid: GridRenderer;
+  private readonly background: BackgroundRenderer;
   private readonly field = new GravityFieldRenderer();
   private readonly neutrals = new NeutralRenderer();
-  /** Thin lines from shatter pieces to their owner while they return. */
+  /** Slime strands from shatter pieces to their owner while they return. */
   private readonly tethers = new Graphics();
+  /** Shadows and level glows under the bodies (sprites). */
+  private readonly under = new Container();
+  private readonly underPool: Sprite[] = [];
+  private underUsed = 0;
+  private readonly discTexture: Texture;
+  /** Eyes of the shatter pieces. */
+  private readonly pieceFaces = new Graphics();
   private readonly bodies = new Graphics();
   private readonly effects = new Effects();
+  /** Level badges (screen space). */
+  private readonly badges = new Graphics();
 
-  private readonly visuals = new Map<number, PlayerVisual>();
+  private readonly visuals = new Map<number, SlimeVisual>();
   private ghosts: PlayerGhost[] = [];
   private readonly rings: FieldRing[] = [];
   private readonly warpSources: WarpSource[] = [];
   private readonly contacts: JellyContact[] = [];
   private readonly labels: Text[] = [];
+  private readonly badgeTexts: Text[] = [];
   private readonly sorted: Player[] = [];
   private readonly neighbors: number[] = [];
   private time = 0;
+  private localId = -1;
+  /** Screen shake amplitude (pixels). */
+  private shake = 0;
+  private threatX = 0;
+  private threatY = 0;
 
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
     this.camera = new Camera(cfg);
-    this.grid = new GridRenderer(cfg);
+    this.background = new BackgroundRenderer(cfg);
+    this.discTexture = createSoftDiscTexture(DISC_HALF * 2);
   }
 
   async init(parent: HTMLElement, resolution: number): Promise<void> {
@@ -98,14 +115,18 @@ export class Renderer {
     this.app.ticker.stop();
     parent.appendChild(this.app.canvas);
     this.worldLayer.addChild(
-      this.grid.graphics,
+      this.background.dots,
+      this.background.frame,
       this.field.graphics,
       this.tethers,
+      this.under,
       this.neutrals.container,
+      this.pieceFaces,
       this.bodies,
       this.effects.graphics,
     );
-    this.app.stage.addChild(this.worldLayer, this.labelLayer);
+    this.labelLayer.addChild(this.badges);
+    this.app.stage.addChild(this.background.backdrop, this.worldLayer, this.labelLayer);
     this.checkResize();
   }
 
@@ -126,16 +147,18 @@ export class Renderer {
       this.height = h;
       this.app.renderer.resize(w, h);
       this.camera.resize(w, h);
+      this.background.resize(w, h);
     }
   }
 
-  /** Effects and jelly reactions for the events of the last ticks. */
+  /** Effects, faces and jelly reactions for the events of the last ticks. */
   handleEvents(events: readonly GameEvent[], world: World): void {
     const cam = this.camera;
     for (const e of events) {
       switch (e.type) {
         case 'absorb': {
           const absorber = world.getPlayer(e.absorberId);
+          const av = absorber ? this.visuals.get(absorber.id) : undefined;
           if (e.preyKind === Kind.Player) {
             const v = this.visuals.get(e.preyId);
             if (v) {
@@ -152,26 +175,26 @@ export class Renderer {
               this.visuals.delete(e.preyId);
             }
             if (absorber) {
-              const av = this.visuals.get(absorber.id);
               if (av) {
                 const dx = e.x - absorber.x;
                 const dy = e.y - absorber.y;
                 const d = Math.sqrt(dx * dx + dy * dy) || 1;
                 av.jelly.kick(dx / d, dy / d, 2.2, 2);
                 av.jelly.pulse(0.6);
+                av.eat = 0.8;
               }
-              this.effects.ring(absorber.x, absorber.y, absorber.radius, absorber.radius * 2.2, 0.45, darken(playerColor(absorber.mass, absorber.compressionLevel, this.cfg), 0.1), 2.5, 0.6);
+              this.effects.ring(absorber.x, absorber.y, absorber.radius, absorber.radius * 2.2, 0.45, absorber.color, 3, 0.7);
+              this.effects.burst(e.x, e.y, 14, 260, 5, e.preyColor, 0.5);
+              if (absorber.id === this.localId) this.addShake(5);
             }
           } else if (cam.circleVisible(e.x, e.y, e.preyRadius, 60)) {
             this.neutrals.addGhost(e.x, e.y, e.preyRadius, e.preyColor, e.absorberId);
-            if (absorber) {
-              const av = this.visuals.get(absorber.id);
-              if (av) {
-                const dx = e.x - absorber.x;
-                const dy = e.y - absorber.y;
-                const d = Math.sqrt(dx * dx + dy * dy) || 1;
-                av.jelly.kick(dx / d, dy / d, Math.min(1.2, (e.mass / absorber.mass) * 12), 3);
-              }
+            if (absorber && av) {
+              const dx = e.x - absorber.x;
+              const dy = e.y - absorber.y;
+              const d = Math.sqrt(dx * dx + dy * dy) || 1;
+              av.jelly.kick(dx / d, dy / d, Math.min(1.2, (e.mass / absorber.mass) * 12), 3);
+              if (e.mass >= absorber.mass * 0.02) av.eat = Math.max(av.eat, 0.35);
             }
           }
           break;
@@ -183,10 +206,11 @@ export class Renderer {
             v.jelly.radiusImpulse(-v.jelly.radius * 7);
             v.jelly.flash = 1;
           }
-          const color = p ? playerColor(p.mass, p.compressionLevel, this.cfg) : 0x397de0;
-          this.effects.ring(e.x, e.y, e.radius, e.radius * 7, 0.8, color, 4, 0.9);
+          const color = levelColor(e.level, this.time);
+          this.effects.ring(e.x, e.y, e.radius, e.radius * 7, 0.8, color, 5, 0.95);
           this.effects.ring(e.x, e.y, e.radius * 0.5, e.radius * 4, 0.55, 0xffffff, 6, 0.9, true);
-          this.effects.burst(e.x, e.y, 18, e.radius * 6, 3, color, 0.6);
+          this.effects.burst(e.x, e.y, 22, e.radius * 6, 4, color, 0.7);
+          if (p && p.id === this.localId) this.addShake(9);
           break;
         }
         case 'shatter': {
@@ -196,30 +220,39 @@ export class Renderer {
             v.jelly.kick(e.nx, e.ny, 2.5 + 5 * e.fraction, 2);
             v.jelly.pulse(1.2 + 2 * e.fraction);
             v.jelly.flash = Math.max(v.jelly.flash, 0.5);
+            v.eat = 0;
           }
           const r = p ? p.radius : 20;
-          const color = v ? v.color : SHATTER_COLOR;
-          this.effects.ring(e.x, e.y, r, r * (2.5 + 4 * e.fraction), 0.5, SHATTER_COLOR, 3, 0.8);
-          this.effects.burst(e.x, e.y, 8 + Math.round(20 * e.fraction), 200 + e.impactSpeed * 0.4, 3, color, 0.55);
+          const color = p ? p.color : SHATTER_COLOR;
+          this.effects.ring(e.x, e.y, r, r * (2.5 + 4 * e.fraction), 0.5, SHATTER_COLOR, 4, 0.85);
+          this.effects.burst(e.x, e.y, 10 + Math.round(22 * e.fraction), 220 + e.impactSpeed * 0.4, 5, color, 0.6);
+          if (e.playerId === this.localId) this.addShake(5 + 14 * e.fraction);
           break;
         }
         case 'regroup': {
           const p = world.getPlayer(e.playerId);
           const v = this.visuals.get(e.playerId);
-          if (v) v.jelly.pulse(0.8);
-          if (p) this.effects.ring(p.x, p.y, p.radius * 1.8, p.radius, 0.35, v ? v.color : 0x397de0, 2.5, 0.7);
+          if (v) {
+            v.jelly.pulse(0.8);
+            v.eat = Math.max(v.eat, 0.5);
+          }
+          if (p) this.effects.ring(p.x, p.y, p.radius * 1.8, p.radius, 0.35, p.color, 3, 0.8);
           break;
         }
         case 'repulse': {
           const p = world.getPlayer(e.playerId);
-          this.effects.ring(e.x, e.y, p ? p.radius : 10, e.radius, 0.45, REPULSE_COLOR, 3, 0.9, true);
+          this.effects.ring(e.x, e.y, p ? p.radius : 10, e.radius, 0.45, REPULSE_COLOR, 4, 0.9, true);
           const v = this.visuals.get(e.playerId);
           if (v) v.jelly.pulse(1.6);
+          if (e.playerId === this.localId) this.addShake(3);
           break;
         }
         case 'spawn': {
           const p = world.getPlayer(e.playerId);
-          if (p) this.effects.ring(p.x, p.y, p.radius * 3, p.radius, 0.5, 0x397de0, 2, 0.5);
+          if (p) {
+            this.effects.ring(p.x, p.y, p.radius * 3, p.radius, 0.5, p.color, 3, 0.7);
+            this.effects.burst(p.x, p.y, 10, 160, 3, p.color, 0.45);
+          }
           break;
         }
         default:
@@ -228,14 +261,28 @@ export class Renderer {
     }
   }
 
+  private addShake(pixels: number): void {
+    this.shake = Math.min(18, Math.max(this.shake, pixels));
+  }
+
   render(world: World, alpha: number, dt: number, localId: number, view: ViewTarget): void {
     this.checkResize();
     this.time += dt;
+    this.localId = localId;
     const cfg = this.cfg;
     const cam = this.camera;
     cam.update(dt, view.x, view.y, view.halfHeight, view.snap);
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shake > 0.2) {
+      shakeX = (Math.random() * 2 - 1) * this.shake;
+      shakeY = (Math.random() * 2 - 1) * this.shake;
+      this.shake *= Math.exp(-dt * 10);
+    } else {
+      this.shake = 0;
+    }
     this.worldLayer.scale.set(cam.zoom);
-    this.worldLayer.position.set(cam.viewWidth / 2 - cam.x * cam.zoom, cam.viewHeight / 2 - cam.y * cam.zoom);
+    this.worldLayer.position.set(cam.viewWidth / 2 - cam.x * cam.zoom + shakeX, cam.viewHeight / 2 - cam.y * cam.zoom + shakeY);
 
     const local = world.getPlayer(localId) ?? null;
     const ratio = cfg.absorption.ratio;
@@ -244,8 +291,10 @@ export class Renderer {
     const sorted = this.sorted;
     sorted.length = 0;
     let ringCount = 0;
+    let leader: Player | null = null;
     this.warpSources.length = 0;
     for (const p of world.players) {
+      if (!leader || p.mass > leader.mass) leader = p;
       const x = p.prevX + (p.x - p.prevX) * alpha;
       const y = p.prevY + (p.y - p.prevY) * alpha;
       const range = p.gravityRange;
@@ -257,7 +306,7 @@ export class Renderer {
             y,
             range,
             radius: p.radius,
-            strength: cfg.render.gridWarpStrength * 0.45 * p.radius * Math.sqrt(p.gravityMultiplier),
+            strength: cfg.render.fieldWarpStrength * 0.45 * p.radius * Math.sqrt(p.gravityMultiplier),
           });
         }
       }
@@ -265,26 +314,21 @@ export class Renderer {
     }
     sorted.sort((a, b) => a.mass - b.mass);
 
-    this.grid.draw(cam, this.warpSources);
+    this.background.draw(cam, this.warpSources);
     this.field.draw(cam, this.rings, ringCount);
     this.drawTethers(world, alpha);
-    this.neutrals.draw(
-      world,
-      cam,
-      alpha,
-      dt,
-      (id) => {
-        const p = world.getPlayer(id);
-        return p ? { x: p.prevX + (p.x - p.prevX) * alpha, y: p.prevY + (p.y - p.prevY) * alpha } : null;
-      },
-      (id) => this.ownerColor(world, id),
-    );
+    this.neutrals.draw(world, cam, alpha, dt, (id) => {
+      const p = world.getPlayer(id);
+      return p ? { x: p.prevX + (p.x - p.prevX) * alpha, y: p.prevY + (p.y - p.prevY) * alpha } : null;
+    });
+    this.drawPieceFaces(world, alpha);
 
     // Player bodies.
-    const g = this.bodies;
-    g.clear();
+    this.bodies.clear();
+    this.underUsed = 0;
     this.drawGhosts(world, alpha, dt);
-    for (const p of sorted) this.drawPlayer(world, p, alpha, dt, p.id === localId, ratio);
+    for (const p of sorted) this.drawPlayer(world, p, alpha, dt, ratio, p === leader);
+    for (let i = this.underUsed; i < this.underPool.length; i++) this.underPool[i].visible = false;
 
     // Forget visuals of players that are gone.
     if (this.visuals.size > world.players.length + 8) {
@@ -293,7 +337,7 @@ export class Renderer {
 
     this.effects.update(dt);
     this.effects.draw(cam);
-    this.drawLabels(sorted, alpha, localId);
+    this.drawOverlays(sorted, alpha, localId);
     this.app.render();
   }
 
@@ -308,10 +352,10 @@ export class Renderer {
     ring.y = y;
     ring.range = range;
     ring.color = cfg.render.ringColor;
-    ring.width = 1.2;
-    let a = 0.12;
+    ring.width = 1.4;
+    let a = 0.1;
     if (local && p.id === local.id) {
-      a = 0.24;
+      a = 0.2;
     } else if (local) {
       const dx = p.x - local.x;
       const dy = p.y - local.y;
@@ -319,10 +363,11 @@ export class Renderer {
       // 1 when the local player is inside the range, fading with distance.
       const relevance = Math.max(0.2, Math.min(1, 1 - (d - range) / (range * 1.2)));
       if (p.mass >= local.mass * ratio) {
-        ring.color = THREAT_COLOR;
-        a = 0.08 + 0.22 * relevance;
+        ring.color = cfg.render.threatColor;
+        ring.width = 2;
+        a = 0.1 + 0.3 * relevance;
       } else {
-        a = 0.12 * relevance;
+        a = 0.1 * relevance;
       }
     }
     // Rings that are small on screen add only clutter.
@@ -331,18 +376,55 @@ export class Renderer {
     ring.alpha = a;
   }
 
-  private drawPlayer(world: World, p: Player, alpha: number, dt: number, isLocal: boolean, ratio: number): void {
+  /**
+   * 0..1: how close the nearest player that can absorb `p` is. Sets
+   * threatX/threatY to the unit direction to it.
+   */
+  private fearOf(world: World, p: Player, ratio: number): number {
+    let best = 0;
+    this.threatX = 0;
+    this.threatY = 0;
+    for (const o of world.players) {
+      if (o === p || !canAbsorb(o, p, ratio)) continue;
+      const dx = o.x - p.x;
+      const dy = o.y - p.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const reach = Math.max(o.gravityRange, (o.radius + p.radius) * 2.5);
+      const f = 1 - (d - o.radius - p.radius) / reach;
+      if (f > best) {
+        best = f;
+        this.threatX = dx / d;
+        this.threatY = dy / d;
+      }
+    }
+    return Math.min(1, best * 1.4);
+  }
+
+  private underSprite(): Sprite {
+    let s = this.underPool[this.underUsed];
+    if (!s) {
+      s = new Sprite(this.discTexture);
+      s.anchor.set(0.5);
+      this.under.addChild(s);
+      this.underPool.push(s);
+    }
+    s.visible = true;
+    this.underUsed++;
+    return s;
+  }
+
+  private drawPlayer(world: World, p: Player, alpha: number, dt: number, ratio: number, leader: boolean): void {
     const cfg = this.cfg;
+    const cam = this.camera;
     const x = p.prevX + (p.x - p.prevX) * alpha;
     const y = p.prevY + (p.y - p.prevY) * alpha;
     let v = this.visuals.get(p.id);
     if (!v) {
       const points = Math.max(32, Math.min(64, cfg.render.jellyPoints));
-      v = { jelly: new JellyBody(points, p.radius, (p.id * 2.399) % (Math.PI * 2)), color: 0 };
+      v = new SlimeVisual(points, p.radius, p.id, p.color);
       this.visuals.set(p.id, v);
     }
-    const color = playerColor(p.mass, p.compressionLevel, cfg);
-    v.color = color;
+    v.color = p.color;
 
     // Contacts: other players and heavy neutral objects that touch this body
     // and cannot be absorbed (absorbable bodies overlap instead).
@@ -368,6 +450,7 @@ export class Renderer {
       contactCount = this.pushContact(contactCount, e.prevX + (e.x - e.prevX) * alpha, e.prevY + (e.y - e.prevY) * alpha, e.radius);
     }
 
+    const referenceSpeed = p.maxSpeed || cfg.movement.baseSpeed;
     const input: JellyInput = {
       x,
       y,
@@ -376,54 +459,63 @@ export class Renderer {
       vy: p.vy,
       gx: p.gx,
       gy: p.gy,
-      referenceSpeed: p.maxSpeed || cfg.movement.baseSpeed,
+      referenceSpeed,
       boosting: p.boosting,
       contacts: this.contacts,
       contactCount,
     };
     v.jelly.update(dt, input);
+    const fear = this.fearOf(world, p, ratio);
+    v.updateFace(dt, p.vx, p.vy, referenceSpeed, fear, this.threatX, this.threatY, p.regroupTimer > 0, this.time + v.phase);
 
-    let fill = color;
-    if (v.jelly.flash > 0) fill = lerpColor(color, 0xffffff, v.jelly.flash * 0.8);
-    let fillAlpha = 1;
-    if (p.spawnProtection > 0) fillAlpha = 0.5 + 0.35 * Math.abs(Math.sin(this.time * 9));
+    const R = v.jelly.radius;
+    const zoom = cam.zoom;
+    // Shadow on the floor and the glow of the compression level.
+    const shadow = this.underSprite();
+    shadow.position.set(x + R * 0.12, y + R * 0.24);
+    shadow.scale.set((R * 1.12) / DISC_HALF);
+    shadow.tint = 0x000000;
+    shadow.alpha = 0.32;
+    const level = p.compressionLevel;
+    if (level >= 1) {
+      const glow = this.underSprite();
+      glow.position.set(x, y);
+      glow.scale.set((R * (1.45 + 0.06 * Math.min(level, 8))) / DISC_HALF);
+      glow.tint = levelColor(level, this.time);
+      glow.alpha = 0.5 + 0.12 * Math.sin(this.time * 3 + v.phase);
+    }
 
     const g = this.bodies;
-    v.jelly.tracePath(g, x, y);
-    g.fill({ color: fill, alpha: fillAlpha });
-    if (isLocal) {
-      v.jelly.tracePath(g, x, y);
-      g.stroke({ width: 2 / this.camera.zoom, color: darken(color, 0.35), alpha: 0.55 });
+    drawSlime(g, v, x, y, zoom, this.time + v.phase, leader);
+
+    if (p.spawnProtection > 0) {
+      // A soap bubble around a new player.
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
+      g.circle(x, y, R * 1.28)
+        .fill({ color: 0xffffff, alpha: 0.08 + 0.05 * pulse })
+        .stroke({ width: 2 / zoom, color: 0xffffff, alpha: 0.35 + 0.35 * pulse });
+      g.ellipse(x - R * 0.55, y - R * 0.7, R * 0.22, R * 0.1).fill({ color: 0xffffff, alpha: 0.35 });
     }
     if (p.repulseProtection > 0) {
-      g.circle(x, y, v.jelly.radius * 1.3).stroke({ width: 2 / this.camera.zoom, color: REPULSE_COLOR, alpha: 0.6 * Math.min(1, p.repulseProtection * 2) });
+      g.circle(x, y, R * 1.3).stroke({ width: 2.5 / zoom, color: REPULSE_COLOR, alpha: 0.7 * Math.min(1, p.repulseProtection * 2) });
     }
     if (p.regroupTimer > 0) {
       // Regroup countdown: the arc shrinks until the pieces are back.
       const left = Math.min(1, p.regroupTimer / cfg.shatter.regroupTime);
-      const r = v.jelly.radius * 1.35 + 3 / this.camera.zoom;
+      const r = R * 1.35 + 3 / zoom;
       const start = -Math.PI / 2;
       g.moveTo(x + Math.cos(start) * r, y + Math.sin(start) * r)
         .arc(x, y, r, start, start + left * Math.PI * 2)
-        .stroke({ width: 3 / this.camera.zoom, color: SHATTER_COLOR, alpha: 0.75 });
+        .stroke({ width: 4 / zoom, color: SHATTER_COLOR, alpha: 0.85, cap: 'round' });
     }
   }
 
-  /** The visual color of a player, for its shatter pieces (null if it is gone). */
-  private ownerColor(world: World, id: number): number | null {
-    const v = this.visuals.get(id);
-    if (v) return v.color;
-    const p = world.getPlayer(id);
-    return p ? playerColor(p.mass, p.compressionLevel, this.cfg) : null;
-  }
-
-  /** Lines that show which player the flying pieces belong to. */
+  /** Slime strands that show which player the flying pieces belong to. */
   private drawTethers(world: World, alpha: number): void {
     const g = this.tethers;
     g.clear();
     if (world.ownedFragments === 0) return;
     const cam = this.camera;
-    const width = 1.5 / cam.zoom;
     for (const e of world.fragments) {
       if (!e.alive || e.ownerId < 0) continue;
       const owner = world.getPlayer(e.ownerId);
@@ -433,8 +525,28 @@ export class Renderer {
       const ox = owner.prevX + (owner.x - owner.prevX) * alpha;
       const oy = owner.prevY + (owner.y - owner.prevY) * alpha;
       if (!cam.circleVisible(x, y, 40) && !cam.circleVisible(ox, oy, owner.radius + 40)) continue;
-      const color = this.ownerColor(world, owner.id) ?? 0x397de0;
-      g.moveTo(ox, oy).lineTo(x, y).stroke({ width, color, alpha: 0.28 });
+      const width = Math.max(2 / cam.zoom, e.radius * 0.35);
+      g.moveTo(ox, oy).lineTo(x, y).stroke({ width, color: owner.color, alpha: 0.3, cap: 'round' });
+    }
+  }
+
+  /** Worried eyes on the shatter pieces, looking at their owner. */
+  private drawPieceFaces(world: World, alpha: number): void {
+    const g = this.pieceFaces;
+    g.clear();
+    if (world.ownedFragments === 0) return;
+    const cam = this.camera;
+    for (const e of world.fragments) {
+      if (!e.alive || e.ownerId < 0 || e.radius * cam.zoom < 4) continue;
+      const x = e.prevX + (e.x - e.prevX) * alpha;
+      const y = e.prevY + (e.y - e.prevY) * alpha;
+      if (!cam.circleVisible(x, y, e.radius)) continue;
+      const owner = world.getPlayer(e.ownerId);
+      if (!owner) continue;
+      const dx = owner.x - e.x;
+      const dy = owner.y - e.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      drawPieceEyes(g, x, y, e.radius, dx / d, dy / d);
     }
   }
 
@@ -483,40 +595,85 @@ export class Renderer {
         stretchToY: ty,
         stretchAmount: Math.min(1, t * 1.5),
       });
-      gh.jelly.tracePath(g, gh.x, gh.y);
-      g.fill({ color: gh.color, alpha: 1 - t * 0.3 });
+      drawSlimeGhost(g, gh.jelly, gh.x, gh.y, gh.color, 1 - t * 0.3);
     }
     this.ghosts = alive;
   }
 
-  private drawLabels(players: readonly Player[], alpha: number, localId: number): void {
+  /** Screen-space parts: the level badge on each body and the names under them. */
+  private drawOverlays(players: readonly Player[], alpha: number, localId: number): void {
     const cam = this.camera;
-    let used = 0;
+    const b = this.badges;
+    b.clear();
+    let names = 0;
+    let badges = 0;
+    const resolution = Math.min(3, window.devicePixelRatio || 1) * 1.5;
     for (const p of players) {
-      const screenR = p.radius * cam.zoom;
-      if (screenR < 15 || p.id === localId) continue;
-      let label = this.labels[used];
-      if (!label) {
-        label = new Text({
-          text: '',
-          style: { fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', fontSize: 13, fontWeight: '600', fill: 0xffffff },
-          resolution: Math.min(3, window.devicePixelRatio || 1) * 1.5,
-        });
-        label.anchor.set(0.5);
-        this.labels[used] = label;
-        this.labelLayer.addChild(label);
-      }
-      used++;
-      if (label.text !== p.name) label.text = p.name;
+      const v = this.visuals.get(p.id);
+      if (!v) continue;
+      const R = v.jelly.radius;
+      const screenR = R * cam.zoom;
       const x = p.prevX + (p.x - p.prevX) * alpha;
       const y = p.prevY + (p.y - p.prevY) * alpha;
-      label.position.set(cam.worldToScreenX(x), cam.worldToScreenY(y));
-      label.scale.set(Math.max(0.75, Math.min(1.4, screenR / 42)));
-      const color = this.visuals.get(p.id)?.color ?? 0x397de0;
-      label.tint = luminance(color) > 0.62 ? 0x1f2933 : 0xffffff;
-      label.alpha = Math.min(1, (screenR - 15) / 8);
-      label.visible = true;
+
+      if (screenR >= 9) {
+        // Level badge: a numbered gem on the top right of the body.
+        const d = v.jelly.edge(BADGE_ANGLE) * R * 0.88;
+        const bx = cam.worldToScreenX(x + Math.cos(BADGE_ANGLE) * d);
+        const by = cam.worldToScreenY(y + Math.sin(BADGE_ANGLE) * d);
+        const br = Math.max(7.5, Math.min(17, screenR * 0.24));
+        const color = levelColor(p.compressionLevel, this.time);
+        b.circle(bx, by, br + 2).fill({ color: BADGE_RING });
+        b.circle(bx, by, br).fill({ color });
+        b.ellipse(bx - br * 0.25, by - br * 0.42, br * 0.45, br * 0.2).fill({ color: 0xffffff, alpha: 0.45 });
+        let t = this.badgeTexts[badges];
+        if (!t) {
+          t = new Text({
+            text: '',
+            style: { fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', fontSize: 14, fontWeight: '900', fill: 0xffffff },
+            resolution,
+          });
+          t.anchor.set(0.5);
+          this.badgeTexts[badges] = t;
+          this.labelLayer.addChild(t);
+        }
+        badges++;
+        const text = String(p.compressionLevel);
+        if (t.text !== text) t.text = text;
+        t.position.set(bx, by + br * 0.04);
+        t.scale.set((br / 9.5) * (text.length > 1 ? 0.8 : 1));
+        t.tint = textOn(color);
+        t.visible = true;
+      }
+
+      if (screenR >= 9 && p.id !== localId) {
+        let label = this.labels[names];
+        if (!label) {
+          label = new Text({
+            text: '',
+            style: {
+              fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+              fontSize: 13,
+              fontWeight: '800',
+              fill: 0xffffff,
+              stroke: { color: 0x120a2e, width: 4, join: 'round' },
+            },
+            resolution,
+          });
+          label.anchor.set(0.5, 0);
+          this.labels[names] = label;
+          this.labelLayer.addChild(label);
+        }
+        names++;
+        if (label.text !== p.name) label.text = p.name;
+        const bottom = v.jelly.edge(Math.PI / 2) * R;
+        label.position.set(cam.worldToScreenX(x), cam.worldToScreenY(y + bottom) + 3);
+        label.scale.set(Math.max(0.8, Math.min(1.3, screenR / 40)));
+        label.alpha = Math.min(1, (screenR - 9) / 6);
+        label.visible = true;
+      }
     }
-    for (let i = used; i < this.labels.length; i++) this.labels[i].visible = false;
+    for (let i = names; i < this.labels.length; i++) this.labels[i].visible = false;
+    for (let i = badges; i < this.badgeTexts.length; i++) this.badgeTexts[i].visible = false;
   }
 }

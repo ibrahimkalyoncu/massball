@@ -1,7 +1,10 @@
+import { SLIME_COLORS } from '../core/GameConfig';
+import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
 
 export interface DeathInfo {
   killerName: string;
+  killerColor: number;
   maxMass: number;
   maxLevel: number;
   kills: number;
@@ -9,6 +12,13 @@ export interface DeathInfo {
 }
 
 const NAME_KEY = 'massball.name';
+
+/** The title: each letter is a small slime with its own color and bounce. */
+function title(text: string): string {
+  return [...text]
+    .map((ch, i) => `<span style="--c:${toCss(SLIME_COLORS[(i * 5) % SLIME_COLORS.length])};--i:${i}" aria-hidden="true">${ch}</span>`)
+    .join('');
+}
 
 function isIosSafariBrowser(): boolean {
   const ua = navigator.userAgent;
@@ -39,7 +49,7 @@ export class Screens {
       : '';
     this.start.innerHTML = `
       <div class="panel">
-        <h1>MASSBALL</h1>
+        <h1 class="title" aria-label="Massball">${title('MASSBALL')}</h1>
         <p class="tagline">Gravity is your weapon. Grow, compress, collapse.</p>
         <form class="play-form">
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
@@ -97,7 +107,7 @@ export class Screens {
     this.death.innerHTML = `
       <div class="panel">
         <p class="absorbed">Absorbed by</p>
-        <h2>${escapeHtml(info.killerName)}</h2>
+        <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>
         <dl class="stats">
           <div><dt>Max mass</dt><dd>${formatMass(info.maxMass)}</dd></div>
           <div><dt>Level</dt><dd>L${info.maxLevel}</dd></div>

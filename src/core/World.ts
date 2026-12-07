@@ -15,7 +15,7 @@ import { applyMovementForces, prepareMovement } from '../systems/MovementSystem'
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
 import type { GameEvent } from './Events';
-import type { GameConfig } from './GameConfig';
+import { SLIME_COLORS, type GameConfig } from './GameConfig';
 import { Random } from './Random';
 
 export type KillListener = (victim: Player, killer: Player) => void;
@@ -54,6 +54,7 @@ export class World {
    * It can hold removed or released pieces until ShatterSystem compacts it.
    */
   readonly fragments: Neutral[] = [];
+  private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
 
   /** Mass waiting to come back into the arena as droplets (decay, leftovers). */
   arenaMassPool = 0;
@@ -161,6 +162,8 @@ export class World {
   /** Adds a player at an exact position (no protection). Tests use it too. */
   createPlayer(name: string, isBot: boolean, mass: number, x: number, y: number): Player {
     const p = new Player(this.nextId++, name, isBot, mass, this.time);
+    p.skin = this.pickSkin(p.id);
+    p.color = SLIME_COLORS[p.skin];
     p.setPosition(x, y);
     p.compressionLevel = getCompressionLevel(mass, this.config);
     refreshPlayerDerived(this, p);
@@ -168,9 +171,31 @@ export class World {
     return p;
   }
 
+  /**
+   * The body color for a new player: the one that the fewest players in the
+   * arena have. The search starts at a place that depends on the id, so equal
+   * counts do not always give the same color. It does not use the RNG, so
+   * the simulation stays the same with or without colors.
+   */
+  private pickSkin(id: number): number {
+    const n = SLIME_COLORS.length;
+    const counts = this.skinCounts;
+    counts.fill(0);
+    for (const p of this.players) if (p.alive) counts[p.skin]++;
+    const start = (id * 7) % n;
+    let best = start;
+    for (let k = 1; k < n; k++) {
+      const i = (start + k) % n;
+      if (counts[i] < counts[best]) best = i;
+    }
+    return best;
+  }
+
   spawnNeutral(x: number, y: number, typeIndex: number): Neutral {
     const type = this.config.neutrals.types[typeIndex];
-    const n = new Neutral(this.nextId++, type.mass, type.color, typeIndex, this.rng.angle());
+    const id = this.nextId++;
+    const color = type.palette ? type.palette[(id * 7) % type.palette.length] : type.color;
+    const n = new Neutral(id, type.mass, color, typeIndex, this.rng.angle());
     n.radius = neutralRadius(type.mass, this.config);
     n.setPosition(x, y);
     this.neutralCounts[typeIndex]++;

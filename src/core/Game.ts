@@ -156,6 +156,7 @@ export class Game {
     if (victim.id !== this.localId) return;
     this.deathInfo = {
       killerName: killer.name,
+      killerColor: killer.color,
       maxMass: victim.stats.maxMass,
       maxLevel: victim.stats.maxLevel,
       kills: victim.stats.kills,
@@ -261,19 +262,19 @@ export class Game {
     for (const e of events) {
       switch (e.type) {
         case 'compress':
-          if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2);
+          if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2, 'level');
           break;
         case 'playerKilled':
-          if (e.killerId === id) this.hud.toast(`Absorbed ${e.victimName}`, 1.6);
+          if (e.killerId === id) this.hud.toast(`Absorbed ${e.victimName}`, 1.6, 'good');
           break;
         case 'shatter':
           if (e.playerId === id) {
-            this.hud.toast(`Shattered: ${Math.round(e.fraction * 100)}% broke off. Pieces return in ${this.cfg.shatter.regroupTime} s`, 2.2);
+            this.hud.toast(`Shattered: ${Math.round(e.fraction * 100)}% broke off. Pieces return in ${this.cfg.shatter.regroupTime} s`, 2.2, 'bad');
           }
           break;
         case 'regroup':
           if (e.playerId === id) {
-            this.hud.toast(e.lost >= 1 ? `Regrouped. Lost ${formatMass(e.lost)}` : 'Regrouped. Nothing lost', 1.6);
+            this.hud.toast(e.lost >= 1 ? `Regrouped. Lost ${formatMass(e.lost)}` : 'Regrouped. Nothing lost', 1.6, e.lost >= 1 ? 'info' : 'good');
           }
           break;
         default:

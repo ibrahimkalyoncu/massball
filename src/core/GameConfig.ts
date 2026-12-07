@@ -13,8 +13,10 @@ export interface NeutralTypeConfig {
   count: number;
   /** How many objects of this type come back per second while below `count`. */
   respawnPerSecond: number;
-  /** Flat color. */
+  /** Color. */
   color: number;
+  /** If set, each object gets one of these colors (by its id) instead of `color`. */
+  palette?: readonly number[];
 }
 
 export interface GameConfig {
@@ -224,7 +226,7 @@ export interface GameConfig {
     types: NeutralTypeConfig[];
     /** Hard cap on all neutral objects (natural + droplets). */
     maxEntities: number;
-    /** Color of droplets released by boost, shatter and decay. */
+    /** Color of the droplets that have no owner (mass that decay put back into the arena). */
     dropletColor: number;
   };
   bots: {
@@ -243,24 +245,38 @@ export interface GameConfig {
   };
   render: {
     jellyPoints: number;
-    gridSpacing: number;
-    gridWarp: boolean;
-    gridWarpStrength: number;
+    /** Spacing (world units) of the background dots that gravity pulls out of place. */
+    dotSpacing: number;
+    fieldWarp: boolean;
+    fieldWarpStrength: number;
     background: number;
-    gridColor: number;
+    dotColor: number;
     ringColor: number;
+    threatColor: number;
   };
 }
 
-export const COLOR_PROGRESSION: readonly number[] = [
-  0x83c9f4, // light blue
-  0x397de0, // blue
-  0x39b88a, // green
-  0xe8c33d, // yellow
-  0xf28b35, // orange
-  0xe74c55, // red
-  0x9252ce, // purple
-  0x242633, // dark
+/** Candy colors of the small food. */
+export const FOOD_COLORS: readonly number[] = [0xff5fa2, 0xffe14d, 0x5ef2a0, 0x55d6ff, 0xff9f45, 0xb98bff, 0x9dff5c, 0xff7b7b];
+
+/**
+ * Body colors of the players. Each player gets its own color when it spawns
+ * (World.pickSkin keeps the colors of the players in the arena different).
+ * Its droplets and shatter pieces have the same color.
+ */
+export const SLIME_COLORS: readonly number[] = [
+  0x8ef03c, // lime
+  0xff5fa2, // pink
+  0x38d9ff, // cyan
+  0xff9f1c, // orange
+  0xa66bff, // violet
+  0xffe14d, // yellow
+  0x3dffb0, // mint
+  0xff5a5f, // coral
+  0x4d7dff, // blue
+  0xe04dff, // magenta
+  0x1fc7a6, // teal
+  0xffb38a, // peach
 ];
 
 export function createConfig(): GameConfig {
@@ -378,13 +394,13 @@ export function createConfig(): GameConfig {
     },
     neutrals: {
       types: [
-        { mass: 1, count: 2600, respawnPerSecond: 50, color: 0xb7c4d1 },
-        { mass: 10, count: 600, respawnPerSecond: 4, color: 0x8fb3c9 },
-        { mass: 50, count: 140, respawnPerSecond: 0.6, color: 0x6f8fa8 },
-        { mass: 200, count: 40, respawnPerSecond: 0.15, color: 0x50657a },
+        { mass: 1, count: 2600, respawnPerSecond: 50, color: 0xffe14d, palette: FOOD_COLORS },
+        { mass: 10, count: 600, respawnPerSecond: 4, color: 0xff5fa2, palette: FOOD_COLORS },
+        { mass: 50, count: 140, respawnPerSecond: 0.6, color: 0x4de8d0 },
+        { mass: 200, count: 40, respawnPerSecond: 0.15, color: 0xb8a3ff },
       ],
       maxEntities: 12000,
-      dropletColor: 0x9fd3f0,
+      dropletColor: 0xbff3ff,
     },
     bots: {
       count: 16,
@@ -400,12 +416,13 @@ export function createConfig(): GameConfig {
     },
     render: {
       jellyPoints: 48,
-      gridSpacing: 50,
-      gridWarp: true,
-      gridWarpStrength: 0.55,
-      background: 0xf6f7f9,
-      gridColor: 0xe2e6eb,
-      ringColor: 0x64748b,
+      dotSpacing: 56,
+      fieldWarp: true,
+      fieldWarpStrength: 0.55,
+      background: 0x1c1440,
+      dotColor: 0xc9b8ff,
+      ringColor: 0xd9ccff,
+      threatColor: 0xff4d6d,
     },
   };
 }

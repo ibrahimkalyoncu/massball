@@ -63,5 +63,5 @@ function releaseDroplet(world: World, p: Player, mass: number): void {
   const side = (rng.next() - 0.5) * 60;
   const vx = p.vx * 0.35 - dx * eject * 0.4 - dy * side;
   const vy = p.vy * 0.35 - dy * eject * 0.4 + dx * side;
-  world.spawnDroplet(x, y, vx, vy, mass, p.id, cfg.boost.ownerImmuneTime, cfg.neutrals.dropletColor);
+  world.spawnDroplet(x, y, vx, vy, mass, p.id, cfg.boost.ownerImmuneTime, p.color);
 }

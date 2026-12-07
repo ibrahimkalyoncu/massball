@@ -41,7 +41,7 @@ There is no shooting. Multi-touch works: you can steer, hold boost and tap Push 
 - **Mass.** Players start at 100 mass, which is also the minimum. There is no maximum. Mass sets gravity strength, speed and what you can absorb. Neutral objects have mass 1, 10, 50 and 200.
 - **Gravity.** `F = G × (m1 × m2)^1.2 / (d² + softening²)`, with smooth fade-out at the edge of the source's range. Forces are summed as vectors for all pairs first, then everything moves together.
 - **Escape gets easier with distance.** The pull of a player that can absorb you is limited to 90% of your boost thrust when you touch it, and the limit falls to zero at the edge of its range. Close to it you need boost; past about half of its range your normal thrust is enough.
-- **Gravity ring.** The thin ring around each player is its real interaction range (the same function the physics uses). It is red for players that can absorb you, and fades when it is far away or small.
+- **Gravity ring.** The thin ring around each player is its real interaction range (the same function the physics uses). It is red for players that can absorb you, and fades when it is far away or small. The specks on the floor are pulled toward heavy bodies and glow there, so you can also see the gravity wells.
 - **Movement.** `speed = 240 × (100 / mass)^0.15`. Movement is a thrust force against drag, so you keep momentum.
 - **Boost.** ×2.8 speed while held, burns 5% of your mass per second as droplets behind you, stops at 100 mass, no cooldown.
 - **Absorption.** You absorb a body when your mass is at least 1.3× its mass and you overlap it. Mass, not radius, decides. The prey stretches into the absorber and the mass transfers exactly.
@@ -51,7 +51,7 @@ There is no shooting. Multi-touch works: you can steer, hold boost and tap Push 
   - you cannot absorb players, and your pull no longer traps anyone.
 
   A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
-- **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`, the color moves along the progression light blue → blue → green → yellow → orange → red → purple → dark. A shattered player keeps its level until its pieces are back.
+- **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
 - **Repulsion** (7 s cooldown): pushes nearby bodies away (light bodies far, heavy bodies little, with recoil for you) and makes you unabsorbable for 1.5 s.
 - **Balance.** Large players decay slowly (0.3% per second of the mass above 500); the mass returns to the arena as droplets. New players spawn away from dangerous gravity fields with 3 s of protection.
 
@@ -77,8 +77,9 @@ src/
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
   systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
-  rendering/   Renderer, JellyRenderer (liquid bodies), GravityFieldRenderer (rings), GridRenderer (warped grid),
-               NeutralRenderer (particles), Effects, Camera, Colors
+  rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), GravityFieldRenderer (rings),
+               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Textures, Effects,
+               Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
   networking/  GameProtocol (message shapes), NetworkClient (LocalTransport + WebSocket client)
   ui/          Hud, Screens
@@ -103,6 +104,18 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 
 Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch and tail), acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). It is visual only: the physics uses circles.
 
+### Look
+
+The players are slimes on a dark, colorful arena:
+
+- **Own color.** Each player gets one of 12 body colors when it spawns (`SLIME_COLORS`; the color that the fewest players in the arena have). Its boost droplets and shatter pieces have the same color. A pattern (bubbles, spots, belly or freckles) comes from the player id.
+- **Level on the body.** A numbered badge at the top right and a glow in the level color. The heaviest player wears a crown.
+- **Face.** The eyes look where the body goes and blink. They grow and watch the threat when a player that can absorb you is close (with a sweat drop), close happily after a meal, and spin while the body is shattered (with stars over the head). Shatter pieces have small eyes that look at their owner.
+- **Body.** Dark outline, a darker lower band and a gloss highlight; a soft shadow under the body. New players sit in a bubble while they are protected.
+- **Arena.** A tiled backdrop that moves slower than the world (parallax), glowing food in candy colors, a neon wall, short screen shakes for your own hits.
+
+Everything is drawn with PixiJS Graphics, sprites and particles; there are no image files. Small bodies on screen get fewer details.
+
 ## Performance
 
 Measured with `npm run bench` (Node 26 on the development PC, simulation only, no rendering):
@@ -114,9 +127,9 @@ Measured with `npm run bench` (Node 26 on the development PC, simulation only, n
 
 These numbers are from the version before the shatter rule. On the same PC under the same load, the stress scene of the shatter version ran at 26.7 ms per tick against 26.3 ms for the earlier version, so the rule costs about 1–2%. The absolute numbers depend a lot on the load of the PC (that comparison ran with a busy virus scanner).
 
-The budget at 30 Hz is 33 ms. In a desktop browser the default arena rendered at 120 fps with about 2 ms per frame. A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
+The budget at 30 Hz is 33 ms. In a desktop browser the default arena renders at 120 fps with about 2–4 ms per frame (development server). A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
 
-What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, gravity found per source range, light sources gathered per player, a ParticleContainer for the neutral objects with view culling, one Graphics object for all bodies, rings and effects, reused buffers.
+What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, gravity found per source range, light sources gathered per player, ParticleContainers for the neutral objects and the floor specks with view culling, one Graphics object for all bodies, rings and effects, body outlines as plain polygons (not adaptive curves), fewer details for small bodies, reused buffers. In a desktop browser the slime look costs about the same per player as the earlier flat look.
 
 ## PWA, HTTPS and iPhone
 

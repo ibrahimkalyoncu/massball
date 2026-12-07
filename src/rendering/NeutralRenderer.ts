@@ -1,24 +1,9 @@
-import { Particle, ParticleContainer, Texture } from 'pixi.js';
+import { Particle, ParticleContainer, type Texture } from 'pixi.js';
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Camera } from './Camera';
-
-const TEX_SIZE = 128;
-
-function createCircleTexture(): Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = TEX_SIZE;
-  canvas.height = TEX_SIZE;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(TEX_SIZE / 2, TEX_SIZE / 2, TEX_SIZE / 2 - 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  return Texture.from(canvas);
-}
+import { createFoodTexture, FOOD_BODY_RADIUS } from './Textures';
 
 interface Ghost {
   x: number;
@@ -31,11 +16,12 @@ interface Ghost {
 }
 
 /**
- * Neutral objects in a ParticleContainer (one draw call for thousands).
- * Only the objects inside the view are drawn. Droplets stretch along their
- * velocity, heavy objects wobble a little, shatter pieces have the color of
- * their owner. Absorbed objects are animated into the absorber as short
- * "ghosts".
+ * Neutral objects in a ParticleContainer (one draw call for thousands), as
+ * glossy candy balls with a soft glow. Only the objects inside the view are
+ * drawn. Small food gets a candy color; droplets and shatter pieces have the
+ * color of the player they came from. Droplets stretch along their velocity,
+ * heavy objects and pieces wobble. Absorbed objects are animated into the
+ * absorber as short "ghosts".
  */
 export class NeutralRenderer {
   readonly container: ParticleContainer;
@@ -45,7 +31,7 @@ export class NeutralRenderer {
   private time = 0;
 
   constructor() {
-    this.texture = createCircleTexture();
+    this.texture = createFoodTexture();
     this.container = new ParticleContainer({
       texture: this.texture,
       dynamicProperties: { position: true, vertex: true, rotation: true, color: true },
@@ -63,13 +49,12 @@ export class NeutralRenderer {
     alpha: number,
     dt: number,
     positionOf: (id: number) => { x: number; y: number } | null,
-    ownerColorOf: (id: number) => number | null,
   ): void {
     this.time += dt;
     const children = this.container.particleChildren;
     children.length = 0;
     let used = 0;
-    const scaleBase = 2 / (TEX_SIZE - 4);
+    const scaleBase = 1 / FOOD_BODY_RADIUS;
     const margin = 40;
     const left = cam.left - margin;
     const right = cam.right + margin;
@@ -112,13 +97,8 @@ export class NeutralRenderer {
       }
       p.scaleX = sx;
       p.scaleY = sy;
-      if (fragment) {
-        p.tint = (e.ownerId >= 0 ? ownerColorOf(e.ownerId) : null) ?? e.color;
-        p.alpha = 1;
-      } else {
-        p.tint = e.color;
-        p.alpha = e.ownerImmune > 0 ? 0.75 : 1;
-      }
+      p.tint = e.color;
+      p.alpha = !fragment && e.ownerImmune > 0 ? 0.8 : 1;
       children.push(p);
     }
 
