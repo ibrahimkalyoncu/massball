@@ -9,7 +9,11 @@ import { refreshPlayerDerived } from './CompressionSystem';
  * A player that moves faster than `fire.igniteSpeed` heats up. After
  * `heatUpTime` s (longer when it is only just faster) it catches fire (it blazes). The speed is absolute: light
  * players reach it with boost, heavy players are slower and reach it only
- * seldom (for example when a giant's gravity pulls them). While it blazes:
+ * seldom (for example when a giant's gravity pulls them). A trapped player
+ * (players that can absorb it pull it harder than its own thrust) that
+ * boosts also heats up, at any speed, and catches fire after `wellHeatTime`
+ * s: boost lights the escape. Nobody can trap the biggest player, so it does
+ * not get this. While it blazes:
  *  - nobody can absorb it (Player.absorbProtected), and no gravity pulls it
  *    (`ignoreGravity`): it flies straight,
  *  - it crashes the players it hits instead of absorbing them. A lighter
@@ -35,7 +39,12 @@ export function updateHeat(world: World, dt: number): void {
       continue;
     }
     const over = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
-    if (over >= 0) p.heat = Math.min(1, p.heat + (Math.min(1, over / f.heatSpread) * dt) / f.heatUpTime);
+    // Boost against a predator's pull that traps the player heats up too, at any speed: boost lights the escape.
+    const strain = p.boosting && p.trapped;
+    if (over >= 0 || strain) {
+      const rate = (over > 0 ? Math.min(1, over / f.heatSpread) / f.heatUpTime : 0) + (strain ? 1 / f.wellHeatTime : 0);
+      p.heat = Math.min(1, p.heat + rate * dt);
+    }
     // A flame burns down slowly; heat that did not ignite yet goes fast.
     else p.heat = Math.max(0, p.heat - dt / (p.blazing ? f.burnOutTime : f.coolDownTime));
     if (!p.blazing && p.heat >= 1) {

@@ -69,6 +69,44 @@ describe('fire mode', () => {
     expect(p.blazing).toBe(false);
   });
 
+  it('a heavy player catches fire when it boosts out of a trap, and nobody traps the biggest one', () => {
+    const world = testWorld();
+    const f = world.config.fire;
+    // 5000 mass: too slow for fire with boost alone (see above), but a 100k giant traps it.
+    const giant = world.createPlayer('giant', true, 100_000, CENTER, CENTER);
+    const p = world.createPlayer('p', true, 5000, CENTER + giant.radius + 60, CENTER);
+    p.spawnProtection = 0;
+    const ticks = Math.ceil(f.wellHeatTime / world.dt) + 2;
+    for (let i = 0; i < ticks; i++) {
+      p.command.moveX = 1;
+      p.command.boost = true;
+      world.step();
+    }
+    expect(Math.hypot(p.vx, p.vy)).toBeLessThan(f.igniteSpeed);
+    expect(p.blazing).toBe(true);
+    // The giant boosts too, but nobody can absorb it: no trap, no fire.
+    giant.command.moveX = -1;
+    giant.command.boost = true;
+    for (let i = 0; i < ticks; i++) world.step();
+    expect(giant.trapped).toBe(false);
+    expect(giant.blazing).toBe(false);
+  });
+
+  it('does not heat up a boosting player that is only inside the edge of a well', () => {
+    const world = testWorld();
+    const giant = world.createPlayer('giant', true, 100_000, CENTER, CENTER);
+    world.step();
+    // Near the edge of the range the pull is weaker than the thrust: not trapped.
+    const p = world.createPlayer('p', true, 5000, CENTER + giant.gravityRange * 0.9, CENTER);
+    for (let i = 0; i < Math.ceil(world.config.fire.wellHeatTime / world.dt) + 2; i++) {
+      p.command.moveX = 1;
+      p.command.boost = true;
+      world.step();
+    }
+    expect(p.trapped).toBe(false);
+    expect(p.blazing).toBe(false);
+  });
+
   it('heats up more slowly when it is only just faster than the ignite speed', () => {
     const world = testWorld();
     const f = world.config.fire;

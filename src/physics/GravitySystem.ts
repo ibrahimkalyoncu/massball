@@ -97,6 +97,10 @@ export function accumulateGravity(world: World): void {
     const e = entities[i];
     if (e.kind === Kind.Player) {
       const p = e as Player;
+      // Trapped: the predators alone pull harder than the player's own thrust,
+      // so only boost gets it out (and boost then heats it up, FireSystem).
+      const own = p.thrustAccel * p.mass;
+      p.trapped = p.gfx * p.gfx + p.gfy * p.gfy > own * own;
       // Bodies that cannot absorb the player may together pull it with at
       // most a fraction of its own thrust: only a predator can trap it.
       const maxNon = g.nonPredatorPullFactor * p.thrustAccel * p.mass;

@@ -47,7 +47,7 @@ export class Screens {
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
       '<p class="help">Every player you absorb shatters you for 3 s, and others can steal your pieces. ' +
-      'Boost to top speed and you catch fire: nothing pulls or absorbs you, you break lighter players and burn bigger ones. A long boost costs more mass.</p>';
+      'Boost to top speed, or boost while a heavier player holds you, and you catch fire: nothing pulls or absorbs you, you break lighter players and burn bigger ones. A long boost costs more mass.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
       : '';

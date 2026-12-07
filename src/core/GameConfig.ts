@@ -84,9 +84,9 @@ export interface GameConfig {
     /**
      * While a player boosts, all gravity on it is multiplied by this value, so
      * boost pulls it out of a well at once: even at contact with a giant it
-     * moves away at about 55% of its boost speed, faster than the giant
-     * moves. Fire mode (no gravity at all) stays the stronger escape.
-     * 1 = boost gets no help (the old rule: twice as many deaths in a bot match).
+     * moves away at about 70% of its boost speed, faster than the giant
+     * moves. Fire mode (no gravity at all, see fire.wellHeatTime) stays the
+     * stronger escape. 1 = boost gets no help.
      */
     boostGravityScale: number;
     /**
@@ -324,6 +324,13 @@ export interface GameConfig {
     /** Seconds below igniteSpeed until the heat is gone, while the player is not on fire yet. */
     coolDownTime: number;
     /**
+     * A trapped player (players that can absorb it pull it harder than its
+     * own thrust) that boosts heats up at any speed and catches fire after
+     * this many seconds (with speed on top it goes faster). Boost lights the
+     * escape. Infinity = off.
+     */
+    wellHeatTime: number;
+    /**
      * Seconds a blazing player stays on fire after it slows down below
      * igniteSpeed: the flame burns down from full heat. Speed fills it again.
      */
@@ -473,7 +480,7 @@ export function createConfig(): GameConfig {
       neutralSourceMinMassForNeutrals: 50,
       maxPlayerAccel: 6700,
       boostEscapeFraction: 0.9,
-      boostGravityScale: 0.5,
+      boostGravityScale: 0.35,
       predatorPullAtContact: 0.9,
       predatorPullExponent: 0.75,
       predatorPullMinShare: 0.4,
@@ -580,6 +587,7 @@ export function createConfig(): GameConfig {
       heatUpTime: 0.2,
       heatSpread: 100,
       coolDownTime: 0.6,
+      wellHeatTime: 0.4,
       burnOutTime: 2.5,
       burnTime: 3.5,
       burnRate: 0.07,

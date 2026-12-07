@@ -52,6 +52,11 @@ export class Player extends Entity {
   /** Fire mode (FireSystem): heat 0..1 from speed; at 1 the player blazes. */
   heat = 0;
   blazing = false;
+  /**
+   * True while the players that can absorb this one pull it harder than its
+   * own thrust: only boost gets it out (GravitySystem, every tick).
+   */
+  trapped = false;
   /** Seconds this player still burns, and seconds until it can catch fire again. */
   burnTimer = 0;
   burnImmune = 0;

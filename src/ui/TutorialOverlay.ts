@@ -38,7 +38,7 @@ const LESSONS: Record<TutorialStep, Lesson> = {
       'A red ring means that slime can absorb you. Hold Boost and get out of its ring!',
       'A red ring means that slime can absorb you. Hold Space to boost and get out of its ring!',
     ],
-    success: 'You got away! Boost costs a little mass.',
+    success: 'You got away! Boost also sets you on fire when a heavier slime holds you tight. Boost costs a little mass.',
     button: 'btn-boost',
   },
   fire: {
