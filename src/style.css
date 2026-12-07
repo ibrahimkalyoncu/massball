@@ -306,7 +306,8 @@ body {
   display: none;
 }
 
-#app[data-state='playing'] #controls {
+#app[data-state='playing'] #controls,
+#app[data-state='tutorial'] #controls {
   display: block;
 }
 
@@ -645,6 +646,24 @@ body {
   margin-top: 8px;
 }
 
+.howto {
+  margin-top: 12px;
+  padding: 8px 18px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  background: rgba(10, 4, 30, 0.35);
+  color: var(--ink);
+  font: 800 13px var(--font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.howto:active {
+  transform: translateY(2px);
+}
+
 .help,
 .install {
   margin: 12px 0 0;
@@ -703,6 +722,176 @@ body {
   color: var(--muted);
 }
 
+/* ------------------------------------------------------------- tutorial */
+
+.tutorial {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tutorial.hidden,
+.tut-card.hidden {
+  display: none;
+}
+
+#app[data-state='tutorial'] .hud-board {
+  display: none;
+}
+
+/* The lesson card is at the top: toasts go to the bottom. */
+#app[data-state='tutorial'] .hud-toast {
+  top: auto;
+  bottom: calc(26px + var(--safe-bottom));
+}
+
+.tut-card {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  left: 50%;
+  width: min(380px, 46vw);
+  padding: 8px 14px 10px;
+  border-radius: 20px;
+  border: 3px solid rgba(255, 255, 255, 0.16);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12);
+  text-align: center;
+  transform: translateX(-50%);
+  transition: border-color 0.2s;
+}
+
+.tut-card.pop {
+  animation: tut-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+@keyframes tut-pop {
+  from {
+    transform: translateX(-50%) scale(0.92);
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+.tut-card.success {
+  border-color: var(--lime);
+}
+
+.tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tut-skip {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+  font: 800 10px var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.tut-title {
+  margin: 4px 0 2px;
+  font-size: 19px;
+  font-weight: 900;
+  text-shadow: var(--shadow-text);
+}
+
+.tut-card.success .tut-title {
+  color: var(--lime);
+}
+
+.tut-text {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.tut-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.tut-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.tut-dots span.current {
+  background: var(--gold);
+}
+
+.tut-dots span.done {
+  background: var(--lime);
+}
+
+/* The ring on the target and the arrow at the screen edge. */
+.tut-marker {
+  display: none;
+  position: absolute;
+  border: 3px dashed var(--gold);
+  border-radius: 50%;
+  box-shadow:
+    0 0 16px rgba(255, 210, 63, 0.45),
+    inset 0 0 16px rgba(255, 210, 63, 0.25);
+  animation: tut-spin 6s linear infinite;
+}
+
+@keyframes tut-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.tut-arrow {
+  display: none;
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  background: var(--gold);
+  clip-path: polygon(100% 50%, 0 0, 22% 50%, 0 100%);
+  filter: drop-shadow(0 2px 0 rgba(10, 4, 30, 0.6));
+}
+
+/* The control to use in this lesson. */
+.ctrl-btn.hint {
+  outline: 4px solid var(--gold);
+  outline-offset: 4px;
+  animation: tut-hint 1s ease-in-out infinite;
+}
+
+@keyframes tut-hint {
+  50% {
+    outline-offset: 10px;
+    outline-color: rgba(255, 210, 63, 0.25);
+  }
+}
+
 /* ---------------------------------------------------- portrait message */
 
 #rotate {
@@ -756,5 +945,15 @@ body {
   }
   .title {
     font-size: 34px;
+  }
+  .tut-card {
+    top: calc(6px + var(--safe-top));
+    padding: 6px 12px 8px;
+  }
+  .tut-title {
+    font-size: 16px;
+  }
+  .tut-text {
+    font-size: 12px;
   }
 }

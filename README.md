@@ -24,7 +24,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, radii). |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`. |
 
-URL options for testing on a device: `?debug` (performance line, and `window.massball` with the world for the browser console), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massball` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 
@@ -35,6 +35,19 @@ URL options for testing on a device: `?debug` (performance line, and `window.mas
 | Repulsion | Push | E or right mouse button |
 
 There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
+
+## Tutorial
+
+The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has six short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:
+
+1. **Move** to a ring.
+2. **Eat** food until you are 50 mass heavier.
+3. **Absorb** Snack, a lighter slime that runs away slowly. The card then explains the shatter rule while your pieces come back.
+4. **Run** from Big, a heavier slime with a red ring. It waits 2 s, then chases you; boost out of its ring. If it catches you, the lesson starts again.
+5. **Push** away the heavy rocks around you.
+6. **Compress**: grow to 400 mass.
+
+The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. The lessons are placed toward the middle of the world, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
 
 ## How the game works
 
@@ -82,7 +95,8 @@ src/
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
   networking/  GameProtocol (message shapes), NetworkClient (LocalTransport + WebSocket client)
-  ui/          Hud, Screens
+  tutorial/    TutorialScript (lessons, Snack and Big, progress; no DOM)
+  ui/          Hud, Screens, TutorialOverlay (lesson card, target ring, edge arrow)
   pwa/         registerSW, sw.template.js
 tests/         unit tests
 bench/         benchmark and tuning scripts

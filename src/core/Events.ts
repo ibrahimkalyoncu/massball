@@ -7,6 +7,7 @@ import type { Kind } from '../entities/Entity';
 export type GameEvent =
   | {
       type: 'absorb';
+      /** -1: nothing absorbed it, the object only went away (the tutorial clears its rocks). */
       absorberId: number;
       preyId: number;
       preyKind: Kind;

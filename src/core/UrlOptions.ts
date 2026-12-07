@@ -6,6 +6,7 @@ import type { GameConfig } from './GameConfig';
  *   ?bots=99&world=10000&neutrals=3   stress test (3x the neutral objects)
  *   ?seed=42                    another arena layout
  *   ?dpr=2                      render resolution limit
+ *   ?tutorial                   start with the tutorial, also after it was seen
  */
 export interface GameOptions {
   debug: boolean;
@@ -14,6 +15,7 @@ export interface GameOptions {
   neutralScale?: number;
   seed?: number;
   dpr?: number;
+  tutorial?: boolean;
 }
 
 export function readUrlOptions(search: string): GameOptions {
@@ -31,6 +33,7 @@ export function readUrlOptions(search: string): GameOptions {
     neutralScale: num('neutrals', 0, 10),
     seed: num('seed', 0, 2 ** 31),
     dpr: num('dpr', 0.5, 4),
+    tutorial: params.has('tutorial'),
   };
 }
 

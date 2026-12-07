@@ -5,16 +5,36 @@ import { createCommand } from '../input/PlayerCommand';
 import { LocalTransport } from '../networking/NetworkClient';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
 import { populateArena } from '../systems/SpawnSystem';
+import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
 import { Hud } from '../ui/Hud';
 import { Screens, type DeathInfo } from '../ui/Screens';
+import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent } from './Events';
 import { createConfig, type GameConfig } from './GameConfig';
 import { GameLoop } from './GameLoop';
 import { applyOptions, type GameOptions } from './UrlOptions';
 import { World } from './World';
 
-type State = 'menu' | 'playing' | 'dead';
+type State = 'menu' | 'playing' | 'dead' | 'tutorial';
+
+const TUTORIAL_KEY = 'massball.tutorial';
+
+function tutorialSeen(): boolean {
+  try {
+    return localStorage.getItem(TUTORIAL_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
+
+function markTutorialSeen(): void {
+  try {
+    localStorage.setItem(TUTORIAL_KEY, 'done');
+  } catch {
+    // Private mode: the tutorial shows again next time. That is fine.
+  }
+}
 
 /**
  * Client-side game: connects the simulation, the bots, input, rendering and
@@ -23,9 +43,14 @@ type State = 'menu' | 'playing' | 'dead';
  */
 export class Game {
   private readonly cfg: GameConfig;
-  private readonly world: World;
+  /** The world on screen: the arena, or the practice world of the tutorial. */
+  private world: World;
+  private transport: LocalTransport;
+  private readonly arena: World;
+  private readonly arenaTransport: LocalTransport;
   private readonly bots: BotManager;
-  private readonly transport: LocalTransport;
+  private tutorial: TutorialScript | null = null;
+  private readonly tutorialOverlay: TutorialOverlay;
   private readonly renderer: Renderer;
   private readonly hud: Hud;
   private readonly screens: Screens;
@@ -63,9 +88,11 @@ export class Game {
     this.touch = window.matchMedia('(any-pointer: coarse)').matches;
     root.classList.toggle('touch', this.touch);
 
-    this.world = new World(this.cfg);
-    this.bots = new BotManager(this.world);
-    this.transport = new LocalTransport(this.world);
+    this.arena = new World(this.cfg);
+    this.world = this.arena;
+    this.bots = new BotManager(this.arena);
+    this.arenaTransport = new LocalTransport(this.arena);
+    this.transport = this.arenaTransport;
     this.renderer = new Renderer(this.cfg);
 
     this.stage = document.createElement('div');
@@ -83,6 +110,7 @@ export class Game {
     this.hud = new Hud(ui, this.cfg);
     ui.appendChild(this.controls);
     this.screens = new Screens(ui, this.touch);
+    this.tutorialOverlay = new TutorialOverlay(ui, this.touch);
     this.input = new InputManager(this.stage, joystickZone, buttons);
 
     this.loop = new GameLoop(
@@ -92,14 +120,18 @@ export class Game {
       (alpha, frameDt) => this.frame(alpha, frameDt),
     );
 
-    this.world.killListeners.push((victim, killer) => this.onKill(victim, killer));
+    this.arena.killListeners.push((victim, killer) => this.onKill(victim, killer));
     if (options.debug) {
       // Inspection from the browser console on a test device (?debug only).
-      (window as unknown as { massball: unknown }).massball = { world: this.world, game: this };
+      const game = this;
+      (window as unknown as { massball: unknown }).massball = {
+        get world(): World {
+          return game.world;
+        },
+        game,
+      };
     }
-    this.world.profiler = (_phase, ms) => {
-      this.tickSimMs += ms;
-    };
+    this.arena.profiler = this.profile;
   }
 
   async init(): Promise<void> {
@@ -109,8 +141,17 @@ export class Game {
     this.bots.spawnBots(this.cfg.bots.count);
 
     this.screens.setPlayHandler((name) => this.play(name));
-    this.screens.showStart();
-    this.setState('menu');
+    this.screens.setTutorialHandler(() => this.startTutorial());
+    this.tutorialOverlay.setHandlers(
+      () => this.endTutorial(),
+      () => this.endTutorial(),
+    );
+    if (this.options.tutorial || !tutorialSeen()) {
+      this.startTutorial();
+    } else {
+      this.screens.showStart();
+      this.setState('menu');
+    }
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -134,10 +175,47 @@ export class Game {
     this.loop.start();
   }
 
+  private readonly profile = (_phase: string, ms: number): void => {
+    this.tickSimMs += ms;
+  };
+
   private setState(state: State): void {
     this.state = state;
     this.root.dataset.state = state;
-    this.hud.setVisible(state === 'playing');
+    this.hud.setVisible(state === 'playing' || state === 'tutorial');
+  }
+
+  /** The playable tutorial in its own practice world; the arena waits meanwhile. */
+  private startTutorial(): void {
+    this.input.reset();
+    const script = new TutorialScript(tutorialConfig(this.cfg));
+    script.world.profiler = this.profile;
+    this.tutorial = script;
+    this.switchWorld(script.world);
+    this.localId = script.localId;
+    this.screens.hideAll();
+    this.tutorialOverlay.show();
+    this.setState('tutorial');
+  }
+
+  /** Skip or the end of the tutorial: back to the start screen of the arena. */
+  private endTutorial(): void {
+    markTutorialSeen();
+    this.tutorial = null;
+    this.tutorialOverlay.hide();
+    this.input.reset();
+    this.switchWorld(this.arena);
+    this.localId = -1;
+    this.spectateId = -1;
+    this.screens.showStart();
+    this.setState('menu');
+  }
+
+  private switchWorld(world: World): void {
+    this.world = world;
+    this.transport = world === this.arena ? this.arenaTransport : new LocalTransport(world);
+    this.renderer.clearWorldState();
+    this.snapCamera = true;
   }
 
   private play(name: string): void {
@@ -173,8 +251,9 @@ export class Game {
 
   private tick(dt: number): void {
     if (this.orientationPaused) return;
+    if (this.tutorial) this.localId = this.tutorial.localId;
     const local = this.world.getPlayer(this.localId);
-    if (local && this.state === 'playing') {
+    if (local && (this.state === 'playing' || this.state === 'tutorial')) {
       const cam = this.renderer.camera;
       const screen = {
         x: cam.worldToScreenX(local.x),
@@ -184,7 +263,8 @@ export class Game {
       this.input.writeCommand(this.localCommand, screen, Math.min(cam.viewWidth, cam.viewHeight));
       this.transport.sendCommand(local.id, this.localCommand);
     }
-    this.bots.update(dt);
+    if (this.tutorial) this.tutorial.update(dt);
+    else this.bots.update(dt);
     this.tickSimMs = 0;
     this.transport.step();
     this.simMs += (this.tickSimMs - this.simMs) * 0.1;
@@ -193,6 +273,16 @@ export class Game {
   private frame(alpha: number, frameDt: number): void {
     const world = this.world;
     const events = world.drainEvents();
+    const tutorial = this.tutorial;
+    if (tutorial) {
+      tutorial.handleEvents(events);
+      for (const text of tutorial.notices) this.hud.toast(text, 1.8, 'bad');
+      tutorial.notices.length = 0;
+      if (this.localId !== tutorial.localId) {
+        this.localId = tutorial.localId;
+        this.snapCamera = true;
+      }
+    }
     this.handleUiEvents(events);
     this.renderer.handleEvents(events, world);
 
@@ -207,6 +297,7 @@ export class Game {
 
     this.hud.update(world, local, frameDt);
     if (local) this.updateControls(local);
+    if (tutorial) this.tutorialOverlay.update(tutorial, this.renderer.camera);
 
     if (this.state === 'dead' && this.deathInfo && this.deathTimer > 0) {
       this.deathTimer -= frameDt;

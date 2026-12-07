@@ -29,12 +29,13 @@ function isIosSafariBrowser(): boolean {
   return ios && !standalone;
 }
 
-/** Start menu and death screen (DOM overlays). */
+/** Start menu (with the "How to play" button) and death screen (DOM overlays). */
 export class Screens {
   private readonly start: HTMLElement;
   private readonly death: HTMLElement;
   private readonly nameInput: HTMLInputElement;
   private onPlay: ((name: string) => void) | null = null;
+  private onTutorial: (() => void) | null = null;
 
   constructor(parent: HTMLElement, touch: boolean) {
     this.start = document.createElement('div');
@@ -55,6 +56,7 @@ export class Screens {
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button class="play" type="submit">Play</button>
         </form>
+        <button class="howto" type="button">How to play</button>
         ${controls}
         ${rule}
         ${install}
@@ -76,6 +78,7 @@ export class Screens {
       e.preventDefault();
       this.play();
     });
+    this.start.querySelector('.howto')?.addEventListener('click', () => this.onTutorial?.());
   }
 
   private play(): void {
@@ -91,6 +94,10 @@ export class Screens {
 
   setPlayHandler(handler: (name: string) => void): void {
     this.onPlay = handler;
+  }
+
+  setTutorialHandler(handler: () => void): void {
+    this.onTutorial = handler;
   }
 
   showStart(): void {

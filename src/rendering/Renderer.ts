@@ -285,6 +285,19 @@ export class Renderer {
     }
   }
 
+  /**
+   * Forgets everything that belongs to the shown world (bodies, droplets,
+   * effects). Call it when another world is shown: player ids start again.
+   */
+  clearWorldState(): void {
+    this.visuals.clear();
+    this.ghosts = [];
+    this.drips.length = 0;
+    this.neutrals.clearGhosts();
+    this.effects.clear();
+    this.shake = 0;
+  }
+
   private addShake(pixels: number): void {
     this.shake = Math.min(18, Math.max(this.shake, pixels));
   }

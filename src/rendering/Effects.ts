@@ -37,6 +37,11 @@ export class Effects {
   private rings: RingEffect[] = [];
   private sparks: Spark[] = [];
 
+  clear(): void {
+    this.rings.length = 0;
+    this.sparks.length = 0;
+  }
+
   ring(x: number, y: number, r0: number, r1: number, duration: number, color: number, width = 3, alpha = 0.8, fill = false): void {
     this.rings.push({ x, y, r0, r1, age: 0, duration, color, width, alpha, fill });
   }

@@ -38,6 +38,10 @@ export class NeutralRenderer {
     });
   }
 
+  clearGhosts(): void {
+    this.ghosts.length = 0;
+  }
+
   addGhost(x: number, y: number, radius: number, color: number, targetId: number): void {
     if (this.ghosts.length > 400) return;
     this.ghosts.push({ x, y, radius, color, targetId, age: 0, duration: 0.16 });
