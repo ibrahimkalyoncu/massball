@@ -5,11 +5,12 @@ import { Random } from '../src/core/Random';
 import { addNeutral, CENTER, testConfig, testWorld } from './helpers';
 
 describe('movement', () => {
-  it('follows speed = baseSpeed * (100 / mass)^0.15', () => {
+  it('keeps the full speed up to 400 mass, then follows speed = baseSpeed * (400 / mass)^0.12', () => {
     const cfg = testConfig();
-    expect(playerMaxSpeed(100, cfg)).toBeCloseTo(240, 9);
-    expect(playerMaxSpeed(1600, cfg)).toBeCloseTo(240 * Math.pow(100 / 1600, 0.15), 9);
-    expect(playerMaxSpeed(100, cfg)).toBeGreaterThan(playerMaxSpeed(400, cfg));
+    expect(playerMaxSpeed(100, cfg)).toBeCloseTo(670, 9);
+    expect(playerMaxSpeed(400, cfg)).toBeCloseTo(670, 9);
+    expect(playerMaxSpeed(1600, cfg)).toBeCloseTo(670 * Math.pow(400 / 1600, 0.12), 9);
+    expect(playerMaxSpeed(400, cfg)).toBeGreaterThan(playerMaxSpeed(1600, cfg));
   });
 
   it('reaches the top speed through forces (terminal velocity), not by setting it', () => {

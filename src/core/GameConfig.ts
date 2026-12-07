@@ -116,9 +116,11 @@ export interface GameConfig {
     decompressHysteresis: number;
   };
   movement: {
-    /** Top speed (units/s) at initial mass. */
+    /** Top speed (units/s) up to fullSpeedMass. */
     baseSpeed: number;
-    /** speed = baseSpeed * (initial / mass)^speedExponent */
+    /** Players keep the full speed up to this mass. */
+    fullSpeedMass: number;
+    /** Above fullSpeedMass: speed = baseSpeed * (fullSpeedMass / mass)^speedExponent */
     speedExponent: number;
     /** Linear drag (1/s) at initial mass. Sets responsiveness: thrust accel = speed * drag. */
     drag: number;
@@ -302,7 +304,7 @@ export function createConfig(): GameConfig {
       neutralRadiusScale: 2.0,
     },
     gravity: {
-      G: 6000,
+      G: 16800,
       exponent: 1.2,
       softening: 30,
       softeningRadiusFactor: 1,
@@ -311,14 +313,14 @@ export function createConfig(): GameConfig {
       rangeMassExponent: 0.25,
       rangeCompressionFactor: 1,
       edgeFadeFraction: 0.45,
-      neutralMutualScale: 0.15,
+      neutralMutualScale: 0.054,
       minSourceMass: 1,
       neutralSourceMinMassForNeutrals: 50,
-      maxPlayerAccel: 2400,
+      maxPlayerAccel: 6700,
       boostEscapeFraction: 0.9,
       predatorPullAtContact: 0.9,
-      predatorPullExponent: 1.5,
-      maxNeutralAccel: 2400,
+      predatorPullExponent: 0.75,
+      maxNeutralAccel: 6700,
       nonPredatorPullFactor: 0.55,
     },
     compression: {
@@ -328,8 +330,9 @@ export function createConfig(): GameConfig {
       decompressHysteresis: 0.7,
     },
     movement: {
-      baseSpeed: 240,
-      speedExponent: 0.15,
+      baseSpeed: 670,
+      fullSpeedMass: 400,
+      speedExponent: 0.12,
       drag: 2.0,
       dragMassExponent: 0.1,
       neutralDrag: 0.6,
@@ -337,7 +340,7 @@ export function createConfig(): GameConfig {
       playerMaxSpeed: 1600,
     },
     boost: {
-      speedMultiplier: 2.8,
+      speedMultiplier: 1.6,
       dragMultiplier: 1.15,
       massConsumptionPerSecond: 0.05,
       minMassToStart: 1,
@@ -362,7 +365,7 @@ export function createConfig(): GameConfig {
     },
     shatter: {
       enabled: true,
-      criticalSpecificEnergy: 12000,
+      criticalSpecificEnergy: 90000,
       maxFraction: 0.6,
       minBrokenMass: 15,
       regroupTime: 3,
@@ -373,17 +376,17 @@ export function createConfig(): GameConfig {
       sprayFraction: 0.15,
       sprayDropletMass: 8,
       maxSprayDroplets: 24,
-      scatterSpeed: 260,
+      scatterSpeed: 450,
       scatterImpactFactor: 0.35,
       flyOutTime: 0.8,
-      returnSpeed: 650,
+      returnSpeed: 1400,
       returnSteer: 7,
       rejoinDelay: 0.4,
     },
     repulsion: {
       cooldown: 7,
       radius: 260,
-      impulse: 700,
+      impulse: 1200,
       recoil: 0.6,
       protectionTime: 1.5,
     },
@@ -411,7 +414,7 @@ export function createConfig(): GameConfig {
     camera: {
       baseHalfHeight: 330,
       massExponent: 0.18,
-      followSharpness: 7,
+      followSharpness: 9,
       zoomSharpness: 2.5,
     },
     render: {

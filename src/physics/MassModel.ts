@@ -76,9 +76,14 @@ export function rangeFalloff(distance: number, range: number, fadeFraction: numb
   return smoothstep01((range - distance) / (range - fadeStart));
 }
 
-/** speed = baseSpeed * (initial / mass)^exponent. Smaller players are faster. */
+/**
+ * Full speed up to `fullSpeedMass`, then speed = baseSpeed * (fullSpeedMass / mass)^exponent:
+ * heavier players are slower, but only slowly.
+ */
 export function playerMaxSpeed(mass: number, cfg: GameConfig): number {
-  return cfg.movement.baseSpeed * Math.pow(cfg.mass.initial / mass, cfg.movement.speedExponent);
+  const m = cfg.movement;
+  if (mass <= m.fullSpeedMass) return m.baseSpeed;
+  return m.baseSpeed * Math.pow(m.fullSpeedMass / mass, m.speedExponent);
 }
 
 /** Linear drag. Heavier players respond more slowly. */

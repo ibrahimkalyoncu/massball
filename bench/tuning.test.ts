@@ -75,7 +75,7 @@ test('gravity and shatter tuning table', () => {
 
   rows.push('');
   rows.push('SHATTER: broken share when the absorber eats the prey at a closing speed');
-  rows.push('absorber | prey | 150 u/s | 300 u/s | 600 u/s | 900 u/s');
+  rows.push('absorber | prey | 335 u/s | 670 u/s | 1070 u/s | 1600 u/s');
   const meals: [number, number][] = [
     [130, 100],
     [200, 100],
@@ -91,7 +91,7 @@ test('gravity and shatter tuning table', () => {
       const broken = f * (a + b);
       return broken < cfg.shatter.minBrokenMass ? '-' : `${Math.round(f * 100)}% (${Math.round(broken)})`;
     };
-    rows.push(`${a} | ${b} | ${at(150)} | ${at(300)} | ${at(600)} | ${at(900)}`);
+    rows.push(`${a} | ${b} | ${at(335)} | ${at(670)} | ${at(1070)} | ${at(1600)}`);
   }
 
   rows.push('');

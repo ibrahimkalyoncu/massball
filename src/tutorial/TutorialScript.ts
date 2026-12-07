@@ -317,7 +317,7 @@ export class TutorialScript {
     const a = this.openAngle(p) + Math.PI + this.rng.range(-0.6, 0.6);
     const big = this.world.createPlayer('Big', true, mass, p.x, p.y);
     // Inside its range, so the ring is red and the pull is clear; boost gets the player out.
-    const d = gravityRange(big.mass, big.compressionLevel, cfg) * 0.75 + big.radius + p.radius;
+    const d = gravityRange(big.mass, big.compressionLevel, cfg) * 0.85 + big.radius + p.radius;
     big.setPosition(clamp(p.x + Math.cos(a) * d, 300, cfg.world.width - 300), clamp(p.y + Math.sin(a) * d, 300, cfg.world.height - 300));
     this.bigId = big.id;
     this.bigWait = BIG_WAIT;

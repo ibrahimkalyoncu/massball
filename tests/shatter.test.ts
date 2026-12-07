@@ -112,7 +112,10 @@ describe('shatter and regroup', () => {
     world.step();
     expect(piece.alive).toBe(false);
     expect(thief.mass).toBeGreaterThanOrEqual(thiefStart + piece.mass - 1e-6);
+    // The thief runs away, so the owner cannot absorb it after the regroup.
+    thief.setPosition(CENTER + 3000, CENTER);
     for (let i = 0; i < 120; i++) world.step();
+    expect(thief.alive).toBe(true);
     expect(big.mass).toBeLessThanOrEqual(total - piece.mass + 1e-6);
     expect(world.totalMass()).toBeCloseTo(total + thiefStart, 6);
   });
