@@ -1,8 +1,10 @@
-import type { Graphics } from 'pixi.js';
+import { Matrix, type Graphics, type Texture } from 'pixi.js';
 import { darken, lerpColor, lighten } from './Colors';
+import { createGooNeck, gooNeck, traceGooNeck } from './Goo';
 import { JellyBody } from './JellyRenderer';
+import { SHEEN_SIZE } from './Textures';
 
-/** Number of body patterns (bubbles, spots, belly, blush and freckles). */
+/** Number of face variants (one in four players has blushing cheeks). */
 export const PATTERN_COUNT = 4;
 
 const PUPIL = 0x1a1030;
@@ -25,6 +27,10 @@ export class SlimeVisual {
   eyeY = 0;
   /** 0..1: a player that can absorb this one is close. */
   fear = 0;
+  /** Where the wet sheen sits on this body (reused every frame). */
+  readonly sheenMatrix = new Matrix();
+  /** Countdown to the next droplet that comes off a tail. */
+  dripTimer = Math.random() * 0.6;
   /** Seconds of the happy (eating) face that are left. */
   eat = 0;
   /** 0..1: shattered and dizzy. */
@@ -96,56 +102,169 @@ export class SlimeVisual {
   }
 }
 
+/** Something the body is joined to by a liquid neck: food it pulls in, a droplet that comes off. */
+export interface GooLink {
+  x: number;
+  y: number;
+  radius: number;
+  /** 0..1: how much of the blob the neck holds. */
+  spread: number;
+  /** How far (in radii of the blob) the neck stretches before it is gone. */
+  reach: number;
+}
+
+const neck = createGooNeck();
+
+/** Size of one sheen tile on a body, in body radii. */
+const SHEEN_TILE = 1.3;
+/** How fast the sheen flows over the body (tiles per second). */
+const SHEEN_FLOW = 0.045;
+
 /**
- * Draws a player as a glossy slime: dark outline, a darker lower band, the
- * lit body, the pattern, a highlight and the face. `zoom` is screen pixels
- * per world unit; small bodies on screen get fewer details.
+ * Draws a player as glossy goo, seen from above: a saturated rim, light that
+ * goes through the goo and collects on the far side (bottom right), the body
+ * color, a brighter middle, a wet surface that slowly flows, a thin bright
+ * edge, highlights and the face. The links get liquid necks that merge into
+ * the body. `zoom` is screen pixels per world unit; small bodies on screen get
+ * fewer details.
  */
-export function drawSlime(g: Graphics, v: SlimeVisual, x: number, y: number, zoom: number, time: number, crown: boolean): void {
+export function drawSlime(
+  g: Graphics,
+  v: SlimeVisual,
+  x: number,
+  y: number,
+  zoom: number,
+  time: number,
+  crown: boolean,
+  links: readonly GooLink[],
+  linkCount: number,
+  sheen: Texture | null,
+): void {
   const jelly = v.jelly;
   const R = jelly.radius;
   const sr = R * zoom;
   let base = v.color;
   if (jelly.flash > 0) base = lerpColor(base, 0xffffff, jelly.flash * 0.8);
-  const outline = darken(v.color, 0.62);
-
-  const ow = Math.min(R * 0.12, Math.max(1.3 / zoom, R * 0.055));
-  const inner = 1 - ow / R;
+  const rim = darken(v.color, 0.3);
   const fine = sr >= 24;
+
+  // Necks in the rim color, under the body.
+  for (let i = 0; i < linkCount; i++) drawNeck(g, jelly, x, y, R, links[i], 1, 1, rim);
   jelly.tracePath(g, x, y, 1, fine);
-  g.fill({ color: outline });
+  g.fill({ color: rim });
   if (sr < 5) {
-    jelly.tracePath(g, x, y, inner, false);
+    jelly.tracePath(g, x, y, 0.82, false);
     g.fill({ color: base });
     return;
   }
-  jelly.tracePath(g, x, y, inner, fine);
-  g.fill({ color: darken(base, 0.22) });
-  // The lit part sits up and to the left, so a darker band stays at the bottom.
-  jelly.tracePath(g, x - R * 0.04, y - R * 0.08, inner * 0.86, fine);
+  if (sr >= 9) {
+    // Caustic: a bright crescent inside the far edge.
+    jelly.tracePath(g, x + R * 0.04, y + R * 0.05, 0.88, fine);
+    g.fill({ color: lighten(base, 0.42) });
+  }
+  jelly.tracePath(g, x - R * 0.02, y - R * 0.03, 0.86, fine);
   g.fill({ color: base });
+  // The necks again inside the rim, so the goo flows into the body without a seam.
+  for (let i = 0; i < linkCount; i++) drawNeck(g, jelly, x, y, R, links[i], 0.86, 0.72, base);
 
-  if (sr >= 9) drawPattern(g, v, x, y, R, base);
+  if (sr >= 9) {
+    // A brighter middle, as if the goo were lit from inside.
+    jelly.tracePath(g, x - R * 0.1, y - R * 0.12, 0.56, false);
+    g.fill({ color: lighten(base, 0.25), alpha: 0.45 });
+    jelly.tracePath(g, x - R * 0.16, y - R * 0.18, 0.3, false);
+    g.fill({ color: lighten(base, 0.45), alpha: 0.35 });
+  }
+
+  if (sheen && sr >= 12) {
+    // Wet surface: the sheen tile in world space, moving with the body and
+    // flowing slowly over it.
+    const tile = R * SHEEN_TILE;
+    const k = tile / SHEEN_SIZE;
+    const flow = ((time * SHEEN_FLOW) % 1) * tile;
+    v.sheenMatrix.set(k, 0, 0, k, x - flow + v.phase * tile, y + v.phase * tile * 0.6);
+    jelly.tracePath(g, x, y, 0.92, fine);
+    g.fill({ texture: sheen, matrix: v.sheenMatrix, textureSpace: 'global', alpha: 0.6 });
+  }
+
+  if (sr >= 14) {
+    // Thin bright edge.
+    jelly.tracePath(g, x, y, 0.975, fine);
+    g.stroke({ width: Math.max(1 / zoom, R * 0.022), color: lighten(base, 0.6), alpha: 0.5 });
+  }
+  if (sr >= 10) {
+    // Highlight along the lit edge (top left).
+    const steps = 8;
+    for (let i = 0; i <= steps; i++) {
+      const a = SPEC_FROM + ((SPEC_TO - SPEC_FROM) * i) / steps;
+      const d = jelly.edge(a) * R * 0.84;
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    g.stroke({ width: R * 0.06, color: 0xffffff, alpha: 0.5, cap: 'round', join: 'round' });
+  }
 
   // Gloss.
   const ha = -2.3;
   const he = jelly.edge(ha) * R * 0.58;
   const hx = x + Math.cos(ha) * he;
   const hy = y + Math.sin(ha) * he;
-  g.ellipse(hx, hy, R * 0.2, R * 0.11).fill({ color: 0xffffff, alpha: 0.5 });
-  g.circle(hx + R * 0.25, hy - R * 0.05, R * 0.05).fill({ color: 0xffffff, alpha: 0.75 });
+  g.ellipse(hx, hy, R * 0.2, R * 0.11).fill({ color: 0xffffff, alpha: 0.55 });
+  g.circle(hx + R * 0.25, hy - R * 0.05, R * 0.05).fill({ color: 0xffffff, alpha: 0.8 });
 
-  if (sr >= 7) drawFace(g, v, x, y, R, zoom, sr, time, outline);
+  if (sr >= 7) drawFace(g, v, x, y, R, zoom, sr, time, darken(v.color, 0.62));
   if (crown && sr >= 9) drawCrown(g, jelly, x, y, R, zoom);
   if (v.dizzy > 0.05 && sr >= 10) drawDizzyStars(g, jelly, x, y, R, zoom, time, v.dizzy);
 }
 
-/** An absorbed body on its way into the absorber. */
-export function drawSlimeGhost(g: Graphics, jelly: JellyBody, x: number, y: number, color: number, alpha: number): void {
+/** Highlight arc on the lit edge (radians; -pi/2 is up). */
+const SPEC_FROM = -2.75;
+const SPEC_TO = -1.6;
+
+function drawNeck(g: Graphics, jelly: JellyBody, x: number, y: number, R: number, link: GooLink, bodyScale: number, blobScale: number, color: number): void {
+  const r1 = jelly.edge(Math.atan2(link.y - y, link.x - x)) * R * bodyScale;
+  if (!gooNeck(neck, x, y, r1, link.x, link.y, link.radius * blobScale, link.reach / blobScale, link.spread)) return;
+  traceGooNeck(g, neck);
+  g.fill({ color });
+}
+
+/** A loose goo droplet: rim, body and a glint. */
+export function drawDroplet(g: Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
+  g.circle(x, y, r).fill({ color: darken(color, 0.3), alpha });
+  g.circle(x - r * 0.08, y - r * 0.1, r * 0.78).fill({ color, alpha });
+  g.circle(x - r * 0.32, y - r * 0.34, r * 0.22).fill({ color: 0xffffff, alpha: 0.8 * alpha });
+}
+
+/**
+ * An absorbed body on its way into the absorber, joined to it by a liquid
+ * neck while they are apart.
+ */
+export function drawSlimeGhost(
+  g: Graphics,
+  jelly: JellyBody,
+  x: number,
+  y: number,
+  color: number,
+  alpha: number,
+  intoX: number,
+  intoY: number,
+  intoRadius: number,
+): void {
+  const rim = darken(color, 0.3);
+  const r = jelly.radius;
+  if (gooNeck(neck, intoX, intoY, intoRadius * 0.95, x, y, r, 2, 0.6)) {
+    traceGooNeck(g, neck);
+    g.fill({ color: rim, alpha });
+  }
   jelly.tracePath(g, x, y, 1, false);
-  g.fill({ color: darken(color, 0.62), alpha });
-  jelly.tracePath(g, x, y, 0.9, false);
+  g.fill({ color: rim, alpha });
+  jelly.tracePath(g, x - r * 0.02, y - r * 0.03, 0.86, false);
   g.fill({ color, alpha });
+  if (gooNeck(neck, intoX, intoY, intoRadius * 0.85, x, y, r * 0.8, 2.5, 0.6)) {
+    traceGooNeck(g, neck);
+    g.fill({ color, alpha });
+  }
 }
 
 /** Two small worried eyes on a shatter piece, looking at its owner. */
@@ -157,68 +276,6 @@ export function drawPieceEyes(g: Graphics, x: number, y: number, r: number, dirX
     const ex = fx + s * r * 0.36;
     g.circle(ex, fy, er).fill({ color: 0xffffff });
     g.circle(ex + dirX * er * 0.45, fy + dirY * er * 0.45, er * 0.55).fill({ color: PUPIL });
-  }
-}
-
-function polar(v: SlimeVisual, x: number, y: number, R: number, angle: number, dist: number): { px: number; py: number } {
-  const d = v.jelly.edge(angle) * R * dist;
-  return { px: x + Math.cos(angle) * d, py: y + Math.sin(angle) * d };
-}
-
-function drawPattern(g: Graphics, v: SlimeVisual, x: number, y: number, R: number, base: number): void {
-  switch (v.pattern) {
-    case 0: {
-      // Bubbles inside the jelly.
-      const c = lighten(base, 0.45);
-      const bubbles = [
-        [0.75, 0.56, 0.09],
-        [1.15, 0.74, 0.05],
-        [0.4, 0.72, 0.035],
-      ];
-      for (const [a, d, r] of bubbles) {
-        const { px, py } = polar(v, x, y, R, a, d);
-        g.circle(px, py, R * r).fill({ color: c, alpha: 0.75 });
-      }
-      break;
-    }
-    case 1: {
-      // Spots.
-      const c = darken(base, 0.2);
-      const spots = [
-        [0.8, 0.6, 0.15],
-        [1.75, 0.68, 0.1],
-        [2.45, 0.58, 0.13],
-        [-0.65, 0.64, 0.1],
-      ];
-      for (const [a, d, r] of spots) {
-        const { px, py } = polar(v, x, y, R, a, d);
-        g.circle(px, py, R * r).fill({ color: c, alpha: 0.85 });
-      }
-      break;
-    }
-    case 2: {
-      // A lighter belly.
-      const down = v.jelly.edge(Math.PI / 2) * R;
-      g.ellipse(x - R * 0.02, y + down * 0.5, R * 0.46, down * 0.28).fill({ color: lighten(base, 0.35), alpha: 0.6 });
-      break;
-    }
-    default: {
-      // Freckles (the blush is part of the face).
-      const c = darken(base, 0.28);
-      const dots = [
-        [0.35, 0.5],
-        [0.55, 0.62],
-        [0.2, 0.66],
-        [2.8, 0.5],
-        [2.6, 0.62],
-        [2.95, 0.66],
-      ];
-      for (const [a, d] of dots) {
-        const { px, py } = polar(v, x, y, R, a, d);
-        g.circle(px, py, R * 0.03).fill({ color: c, alpha: 0.8 });
-      }
-      break;
-    }
   }
 }
 

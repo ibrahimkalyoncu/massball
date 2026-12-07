@@ -6,6 +6,7 @@ import type { GameEvent } from '../core/Events';
 import type { GameConfig } from '../core/GameConfig';
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
+import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb } from '../physics/CollisionSystem';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
@@ -15,8 +16,8 @@ import { Effects } from './Effects';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
-import { drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual } from './SlimeRenderer';
-import { createSoftDiscTexture } from './Textures';
+import { drawDroplet, drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual, type GooLink } from './SlimeRenderer';
+import { createSheenTexture, createSoftDiscTexture } from './Textures';
 
 interface PlayerGhost {
   jelly: JellyBody;
@@ -27,6 +28,19 @@ interface PlayerGhost {
   absorberId: number;
   age: number;
   duration: number;
+}
+
+/** A goo droplet that comes off a tail (visual only). */
+interface Drip {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  life: number;
+  ownerId: number;
+  color: number;
 }
 
 /** Where the camera should look. */
@@ -44,6 +58,10 @@ const BADGE_RING = 0x1c1440;
 const DISC_HALF = 64;
 /** Direction of the level badge on the body (top right). */
 const BADGE_ANGLE = -0.8;
+/** Liquid necks per body (droplets first, then the closest food). */
+const MAX_LINKS = 8;
+const MAX_DRIPS = 160;
+const DRIP_LIFE = 0.9;
 
 /**
  * Draws the world with PixiJS. It reads the simulation state and never
@@ -70,6 +88,8 @@ export class Renderer {
   private readonly underPool: Sprite[] = [];
   private underUsed = 0;
   private readonly discTexture: Texture;
+  /** Wet surface of the bodies. */
+  private readonly sheen: Texture;
   /** Eyes of the shatter pieces. */
   private readonly pieceFaces = new Graphics();
   private readonly bodies = new Graphics();
@@ -82,6 +102,9 @@ export class Renderer {
   private readonly rings: FieldRing[] = [];
   private readonly warpSources: WarpSource[] = [];
   private readonly contacts: JellyContact[] = [];
+  private readonly links: GooLink[] = [];
+  private readonly linkGaps: number[] = [];
+  private drips: Drip[] = [];
   private readonly labels: Text[] = [];
   private readonly badgeTexts: Text[] = [];
   private readonly sorted: Player[] = [];
@@ -98,6 +121,7 @@ export class Renderer {
     this.camera = new Camera(cfg);
     this.background = new BackgroundRenderer(cfg);
     this.discTexture = createSoftDiscTexture(DISC_HALF * 2);
+    this.sheen = createSheenTexture();
   }
 
   async init(parent: HTMLElement, resolution: number): Promise<void> {
@@ -326,6 +350,7 @@ export class Renderer {
     // Player bodies.
     this.bodies.clear();
     this.underUsed = 0;
+    this.updateDrips(dt);
     this.drawGhosts(world, alpha, dt);
     for (const p of sorted) this.drawPlayer(world, p, alpha, dt, ratio, p === leader);
     for (let i = this.underUsed; i < this.underPool.length; i++) this.underPool[i].visible = false;
@@ -439,15 +464,40 @@ export class Renderer {
       if (canAbsorb(p, o, ratio) || canAbsorb(o, p, ratio)) continue;
       contactCount = this.pushContact(contactCount, o.prevX + (o.x - o.prevX) * alpha, o.prevY + (o.y - o.prevY) * alpha, o.radius);
     }
-    const n = world.hash.query(p.x, p.y, p.radius + 40, this.neighbors);
-    for (let k = 0; k < n && contactCount < 8; k++) {
+
+    // Goo droplets of this body; they are drawn under it.
+    const g = this.bodies;
+    let linkCount = 0;
+    for (const d of this.drips) {
+      if (d.ownerId !== p.id) continue;
+      const t = d.age / d.life;
+      const r = d.radius * (1 - 0.65 * t * t);
+      drawDroplet(g, d.x, d.y, r, d.color, t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1);
+      if (linkCount < MAX_LINKS) linkCount = this.pushLink(linkCount, d.x, d.y, r, 0.55, 2.2, -1);
+    }
+    const dropLinks = linkCount;
+
+    const linkRange = p.radius * 1.4 + 30;
+    const n = world.hash.query(p.x, p.y, Math.max(p.radius + 40, linkRange), this.neighbors);
+    for (let k = 0; k < n; k++) {
       const e = world.entities[this.neighbors[k]];
-      if (!e || e.kind !== Kind.Neutral || p.mass >= e.mass * ratio) continue;
+      if (!e || e.kind !== Kind.Neutral) continue;
       const dx = e.x - p.x;
       const dy = e.y - p.y;
-      const rs = reach + e.radius;
-      if (dx * dx + dy * dy > rs * rs) continue;
-      contactCount = this.pushContact(contactCount, e.prevX + (e.x - e.prevX) * alpha, e.prevY + (e.y - e.prevY) * alpha, e.radius);
+      const d2 = dx * dx + dy * dy;
+      const ex = e.prevX + (e.x - e.prevX) * alpha;
+      const ey = e.prevY + (e.y - e.prevY) * alpha;
+      if (p.mass < e.mass * ratio) {
+        const rs = reach + e.radius;
+        if (contactCount < 8 && d2 <= rs * rs) contactCount = this.pushContact(contactCount, ex, ey, e.radius);
+        if ((e as Neutral).typeIndex !== FRAGMENT_TYPE || e.ownerId !== p.id) continue;
+      }
+      // Food it can absorb, its own droplets and its own returning pieces:
+      // the goo reaches out to them.
+      const gap = Math.sqrt(d2) - p.radius - e.radius;
+      const linkReach = Math.min(6, Math.max(1.5, (p.radius * 0.3) / Math.max(1, e.radius)));
+      if (gap > e.radius * linkReach || gap < -e.radius) continue;
+      linkCount = this.pushLink(linkCount, ex, ey, e.radius, e.ownerId === p.id ? 0.5 : 0.42, linkReach, gap, dropLinks);
     }
 
     const referenceSpeed = p.maxSpeed || cfg.movement.baseSpeed;
@@ -470,12 +520,14 @@ export class Renderer {
 
     const R = v.jelly.radius;
     const zoom = cam.zoom;
-    // Shadow on the floor and the glow of the compression level.
-    const shadow = this.underSprite();
-    shadow.position.set(x + R * 0.12, y + R * 0.24);
-    shadow.scale.set((R * 1.12) / DISC_HALF);
-    shadow.tint = 0x000000;
-    shadow.alpha = 0.32;
+    this.spawnDrip(p, v, x, y, dt, referenceSpeed, R * zoom);
+    // Seen from above: a glow in the body color around it (no shadow), and the
+    // glow of the compression level.
+    const halo = this.underSprite();
+    halo.position.set(x, y);
+    halo.scale.set((R * 1.55) / DISC_HALF);
+    halo.tint = p.color;
+    halo.alpha = 0.38;
     const level = p.compressionLevel;
     if (level >= 1) {
       const glow = this.underSprite();
@@ -485,8 +537,7 @@ export class Renderer {
       glow.alpha = 0.5 + 0.12 * Math.sin(this.time * 3 + v.phase);
     }
 
-    const g = this.bodies;
-    drawSlime(g, v, x, y, zoom, this.time + v.phase, leader);
+    drawSlime(g, v, x, y, zoom, this.time + v.phase, leader, this.links, linkCount, this.sheen);
 
     if (p.spawnProtection > 0) {
       // A soap bubble around a new player.
@@ -563,6 +614,81 @@ export class Renderer {
     return count + 1;
   }
 
+  /**
+   * Adds a liquid neck. Past MAX_LINKS, a closer one (smaller gap) replaces
+   * the farthest; the first `fixed` links (droplets) always stay.
+   */
+  private pushLink(count: number, x: number, y: number, radius: number, spread: number, reach: number, gap: number, fixed = 0): number {
+    let index = count;
+    if (count >= MAX_LINKS) {
+      index = -1;
+      let worst = gap;
+      for (let i = fixed; i < count; i++) {
+        if (this.linkGaps[i] > worst) {
+          worst = this.linkGaps[i];
+          index = i;
+        }
+      }
+      if (index < 0) return count;
+    }
+    let l = this.links[index];
+    if (!l) {
+      l = { x: 0, y: 0, radius: 0, spread: 0, reach: 0 };
+      this.links[index] = l;
+    }
+    l.x = x;
+    l.y = y;
+    l.radius = radius;
+    l.spread = spread;
+    l.reach = reach;
+    this.linkGaps[index] = gap;
+    return index === count ? count + 1 : count;
+  }
+
+  /** Droplets come off the tails of a moving body, more of them when it is fast or boosts. */
+  private spawnDrip(p: Player, v: SlimeVisual, x: number, y: number, dt: number, referenceSpeed: number, screenRadius: number): void {
+    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const k = speed / Math.max(1, referenceSpeed);
+    if (screenRadius < 10 || k < 0.45) return;
+    v.dripTimer -= dt * (k + (p.boosting ? 1.2 : 0));
+    if (v.dripTimer > 0) return;
+    v.dripTimer = 0.55 + Math.random() * 0.6;
+    if (this.drips.length >= MAX_DRIPS) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const back = Math.atan2(-p.vy, -p.vx) + side * 0.38;
+    const R = v.jelly.radius;
+    const d = v.jelly.edge(back) * R * 0.9;
+    this.drips.push({
+      x: x + Math.cos(back) * d,
+      y: y + Math.sin(back) * d,
+      vx: p.vx * 0.5,
+      vy: p.vy * 0.5,
+      radius: R * (0.11 + Math.random() * 0.05),
+      age: 0,
+      life: DRIP_LIFE,
+      ownerId: p.id,
+      color: p.color,
+    });
+  }
+
+  /** Droplets drift, slow down and fade. */
+  private updateDrips(dt: number): void {
+    const drips = this.drips;
+    let kept = 0;
+    const drag = Math.exp(-1.5 * dt);
+    for (let i = 0; i < drips.length; i++) {
+      const d = drips[i];
+      d.age += dt;
+      if (d.age >= d.life) continue;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vx *= drag;
+      d.vy *= drag;
+      drips[kept++] = d;
+    }
+    drips.length = kept;
+  }
+
   /** Absorbed players: they stretch toward the absorber and merge into it. */
   private drawGhosts(world: World, alpha: number, dt: number): void {
     if (this.ghosts.length === 0) return;
@@ -595,7 +721,9 @@ export class Renderer {
         stretchToY: ty,
         stretchAmount: Math.min(1, t * 1.5),
       });
-      drawSlimeGhost(g, gh.jelly, gh.x, gh.y, gh.color, 1 - t * 0.3);
+      const av = this.visuals.get(gh.absorberId);
+      const intoRadius = av ? av.jelly.radius : a ? a.radius : 0;
+      drawSlimeGhost(g, gh.jelly, gh.x, gh.y, gh.color, 1 - t * 0.3, tx, ty, intoRadius);
     }
     this.ghosts = alive;
   }

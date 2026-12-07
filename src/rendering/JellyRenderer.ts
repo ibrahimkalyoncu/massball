@@ -31,13 +31,20 @@ const SPRING = 160;
 const DAMPING = 10;
 const NEIGHBOR = 70;
 const MAX_SUBSTEP = 1 / 120;
+/** The two tails sit this far (radians) to each side of straight behind. */
+const TAIL_SPREAD = 0.38;
+const TAIL_COS = Math.cos(TAIL_SPREAD);
+const TAIL_SIN = Math.sin(TAIL_SPREAD);
+const TAIL_SHARPNESS = 26;
+const POD_SHARPNESS = 7;
 
 /**
  * A procedural liquid body: N perimeter points, each with a radial offset
  * (as a fraction of the radius) driven by a damped spring toward a target
- * shape. The target shape comes from movement, acceleration, gravity,
- * contacts, boost and absorption. Neighbor coupling keeps the outline smooth,
- * and the springs make it wobble after impacts.
+ * shape. The target shape comes from movement (stretch, two tails behind and
+ * a bulge in front), acceleration, gravity, contacts, boost and absorption,
+ * plus slow lumps that drift around the outline. Neighbor coupling keeps the
+ * outline smooth, and the springs make it wobble after impacts.
  *
  * This is presentation only. The physics always uses the circle radius.
  */
@@ -45,6 +52,7 @@ export class JellyBody {
   readonly n: number;
   private readonly cos: Float32Array;
   private readonly sin: Float32Array;
+  private readonly angle: Float32Array;
   private readonly off: Float32Array;
   private readonly vel: Float32Array;
   private readonly target: Float32Array;
@@ -65,11 +73,13 @@ export class JellyBody {
     this.n = points;
     this.cos = new Float32Array(points);
     this.sin = new Float32Array(points);
+    this.angle = new Float32Array(points);
     this.off = new Float32Array(points);
     this.vel = new Float32Array(points);
     this.target = new Float32Array(points);
     for (let i = 0; i < points; i++) {
       const a = (i / points) * Math.PI * 2;
+      this.angle[i] = a;
       this.cos[i] = Math.cos(a);
       this.sin[i] = Math.sin(a);
     }
@@ -159,11 +169,27 @@ export class JellyBody {
       stretch *= 1 - sAmount;
     }
 
+    // Goo: two thin tails that trail behind the movement (top-down, so
+    // "behind" is the only direction they can go) and a bulge that reaches
+    // forward. Both grow with speed.
     const t = this.time;
+    const p = this.phase;
+    const sr = Math.min(1.5, speed / ref);
+    const tail = Math.min(0.26, sr * 0.17) * (input.boosting ? 1.3 : 1) * (1 - sAmount);
+    const tail1 = tail * (0.75 + 0.3 * Math.sin(t * 2.1 + p));
+    const tail2 = tail * 0.7 * (0.75 + 0.3 * Math.sin(t * 2.6 + p * 1.9 + 2));
+    const pod = Math.min(0.1, sr * 0.07) * (1 - sAmount);
+    const t1x = -ux * TAIL_COS + uy * TAIL_SIN;
+    const t1y = -uy * TAIL_COS - ux * TAIL_SIN;
+    const t2x = -ux * TAIL_COS - uy * TAIL_SIN;
+    const t2y = -uy * TAIL_COS + ux * TAIL_SIN;
+    const angle = this.angle;
+
     let mean = 0;
     for (let i = 0; i < n; i++) {
       const c = cos[i];
       const s = sin[i];
+      const a = angle[i];
       const cu = c * ux + s * uy;
       const ca = c * ax + s * ay;
       const cg = c * gxn + s * gyn;
@@ -173,8 +199,17 @@ export class JellyBody {
         lag * ca +
         tidal * (cg * cg - 0.5) +
         tidal * 0.35 * cg +
-        0.018 * Math.sin(t * 2.3 + this.phase + i * 0.9) +
-        0.012 * Math.sin(t * 3.7 - this.phase * 1.7 + i * 2.1);
+        // Slow lumps that drift around the outline: the body is never round.
+        0.035 * Math.sin(2 * a + p + t * 0.5) +
+        0.05 * Math.sin(3 * a + p * 1.7 - t * 0.8) +
+        0.028 * Math.sin(5 * a + p * 2.9 + t * 1.2) +
+        0.014 * Math.sin(t * 2.3 + p + i * 0.9);
+      if (tail > 0.002) {
+        // Narrow bumps: exp((cos(angle) - 1) * k) is a bell over the angle.
+        v += tail1 * Math.exp((c * t1x + s * t1y - 1) * TAIL_SHARPNESS);
+        v += tail2 * Math.exp((c * t2x + s * t2y - 1) * TAIL_SHARPNESS);
+        v += pod * Math.exp((cu - 1) * POD_SHARPNESS);
+      }
       if (sAmount > 0) {
         const cs = c * sx + s * sy;
         v += sAmount * (cs > 0 ? cs * cs * 1.6 : cs * 0.25);

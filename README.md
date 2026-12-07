@@ -77,7 +77,7 @@ src/
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
   systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
-  rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), GravityFieldRenderer (rings),
+  rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
                BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Textures, Effects,
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
@@ -102,16 +102,17 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 
 ### Liquid bodies
 
-Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch and tail), acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). It is visual only: the physics uses circles.
+Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). It is visual only: the physics uses circles.
 
 ### Look
 
 The players are slimes on a dark, colorful arena:
 
-- **Own color.** Each player gets one of 12 body colors when it spawns (`SLIME_COLORS`; the color that the fewest players in the arena have). Its boost droplets and shatter pieces have the same color. A pattern (bubbles, spots, belly or freckles) comes from the player id.
+- **Own color.** Each player gets one of 12 body colors when it spawns (`SLIME_COLORS`; the color that the fewest players in the arena have). Its boost droplets and shatter pieces have the same color.
 - **Level on the body.** A numbered badge at the top right and a glow in the level color. The heaviest player wears a crown.
 - **Face.** The eyes look where the body goes and blink. They grow and watch the threat when a player that can absorb you is close (with a sweat drop), close happily after a meal, and spin while the body is shattered (with stars over the head). Shatter pieces have small eyes that look at their owner.
-- **Body.** Dark outline, a darker lower band and a gloss highlight; a soft shadow under the body. New players sit in a bubble while they are protected.
+- **Body.** Glossy goo, seen from above (there is no "down"): a saturated rim, a bright crescent on the far side where the light comes through, a brighter middle, a wet surface that flows slowly (a sheen texture made in code), a thin bright edge and highlights, and a glow in the body color around it. The outline is never round. New players sit in a bubble while they are protected.
+- **Liquid merge.** The goo reaches out to food it can absorb, to its own droplets and to its own returning pieces with a liquid neck that gets thinner and lets go. Droplets come off the tails of a fast body. An absorbed player flows into the absorber through a neck.
 - **Arena.** A tiled backdrop that moves slower than the world (parallax), glowing food in candy colors, a neon wall, short screen shakes for your own hits.
 
 Everything is drawn with PixiJS Graphics, sprites and particles; there are no image files. Small bodies on screen get fewer details.
@@ -129,7 +130,7 @@ These numbers are from the version before the shatter rule. On the same PC under
 
 The budget at 30 Hz is 33 ms. In a desktop browser the default arena renders at 120 fps with about 2–4 ms per frame (development server). A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
 
-What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, gravity found per source range, light sources gathered per player, ParticleContainers for the neutral objects and the floor specks with view culling, one Graphics object for all bodies, rings and effects, body outlines as plain polygons (not adaptive curves), fewer details for small bodies, reused buffers. In a desktop browser the slime look costs about the same per player as the earlier flat look.
+What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, gravity found per source range, light sources gathered per player, ParticleContainers for the neutral objects and the floor specks with view culling, one Graphics object for all bodies, rings and effects, body outlines as plain polygons (not adaptive curves), fewer details for small bodies, reused buffers. With the goo look, a desktop browser still renders the default arena at 120 fps (about 2–6 ms per frame on the development server).
 
 ## PWA, HTTPS and iPhone
 
