@@ -5,6 +5,8 @@ import { InputManager } from '../input/InputManager';
 import { createCommand } from '../input/PlayerCommand';
 import { LocalTransport } from '../networking/NetworkClient';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
+import { getCompressionLevel } from '../physics/MassModel';
+import { refreshPlayerDerived } from '../systems/CompressionSystem';
 import { populateArena } from '../systems/SpawnSystem';
 import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
@@ -35,6 +37,29 @@ function markTutorialSeen(): void {
     localStorage.setItem(TUTORIAL_KEY, 'done');
   } catch {
     // Private mode: the tutorial shows again next time. That is fine.
+  }
+}
+
+/**
+ * The levels switch of the start screen (compression.enabled). It is saved,
+ * so the home screen app, which opens without URL options, keeps it.
+ */
+const LEVELS_KEY = 'massball.levels';
+
+function savedLevels(): boolean | null {
+  try {
+    const v = localStorage.getItem(LEVELS_KEY);
+    return v === null ? null : v !== 'off';
+  } catch {
+    return null;
+  }
+}
+
+function saveLevels(on: boolean): void {
+  try {
+    localStorage.setItem(LEVELS_KEY, on ? 'on' : 'off');
+  } catch {
+    // Private mode: the choice lasts until the page closes.
   }
 }
 
@@ -89,6 +114,9 @@ export class Game {
     this.debug = options.debug;
     this.cfg = createConfig();
     applyOptions(this.cfg, options);
+    // ?levels=0/1 wins and is saved; else the last choice of the start screen.
+    if (options.levels !== undefined) saveLevels(options.levels);
+    else this.cfg.compression.enabled = savedLevels() ?? this.cfg.compression.enabled;
     this.touch = window.matchMedia('(any-pointer: coarse)').matches;
     root.classList.toggle('touch', this.touch);
 
@@ -146,6 +174,8 @@ export class Game {
 
     this.screens.setPlayHandler((name) => this.play(name));
     this.screens.setTutorialHandler(() => this.startTutorial());
+    this.screens.setLevels(this.cfg.compression.enabled);
+    this.screens.setLevelsHandler(() => this.setLevels(!this.cfg.compression.enabled));
     this.tutorialOverlay.setHandlers(
       () => this.endTutorial(),
       () => this.endTutorial(),
@@ -234,7 +264,18 @@ export class Game {
     this.setState('playing');
   }
 
-  private onKill(victim: Player, killer: Player, cause: KillCause): void {
+  /** Turns the compression levels on or off in the running arena (start screen switch). */
+  private setLevels(on: boolean): void {
+    this.cfg.compression.enabled = on;
+    for (const p of this.arena.players) {
+      p.compressionLevel = getCompressionLevel(p.mass, this.cfg);
+      refreshPlayerDerived(this.arena, p);
+    }
+    saveLevels(on);
+    this.screens.setLevels(on);
+  }
+
+    private onKill(victim: Player, killer: Player, cause: KillCause): void {
     if (victim.id !== this.localId) return;
     this.deathInfo = {
       killerName: killer.name,

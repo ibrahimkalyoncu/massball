@@ -43,6 +43,7 @@ export class Screens {
   private readonly nameInput: HTMLInputElement;
   private onPlay: ((name: string) => void) | null = null;
   private onTutorial: (() => void) | null = null;
+  private onLevels: (() => void) | null = null;
 
   constructor(parent: HTMLElement, touch: boolean) {
     this.start = document.createElement('div');
@@ -64,7 +65,10 @@ export class Screens {
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button class="play" type="submit">Play</button>
         </form>
-        <button class="howto" type="button">How to play</button>
+        <div class="start-buttons">
+          <button class="howto" type="button">How to play</button>
+          <button class="howto levels" type="button" aria-pressed="true">Levels: On</button>
+        </div>
         ${controls}
         ${rule}
         ${install}
@@ -86,7 +90,20 @@ export class Screens {
       e.preventDefault();
       this.play();
     });
-    this.start.querySelector('.howto')?.addEventListener('click', () => this.onTutorial?.());
+    this.start.querySelector('.howto:not(.levels)')?.addEventListener('click', () => this.onTutorial?.());
+    this.start.querySelector('.levels')?.addEventListener('click', () => this.onLevels?.());
+  }
+
+  setLevelsHandler(handler: () => void): void {
+    this.onLevels = handler;
+  }
+
+  /** Shows the state of the levels switch (compression levels on or off). */
+  setLevels(on: boolean): void {
+    const button = this.start.querySelector<HTMLButtonElement>('.levels');
+    if (!button) return;
+    button.textContent = on ? 'Levels: On' : 'Levels: Off';
+    button.setAttribute('aria-pressed', String(on));
   }
 
   private play(): void {

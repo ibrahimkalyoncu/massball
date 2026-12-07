@@ -24,7 +24,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, radii). |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`. |
 
-URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` (no compression levels: you grow as you eat). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` or `?levels=1` (compression levels off or on, saved like the start screen switch). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 
@@ -67,7 +67,7 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
 
   A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
 - **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
-  To try the game without levels, open it with `?levels=0` (`compression.enabled` false): you grow as you eat (radius ∝ mass^0.3), and the gravity range and strength grow smoothly with the mass (equal to the level values at each threshold). The level badge, the level bar, the death screen level and the compress lesson are hidden.
+  To try the game without levels, tap **Levels: On** on the start screen (it changes to **Levels: Off**), or open the game with `?levels=0` (`compression.enabled` false). The choice is saved, so the home screen app keeps it too. Without levels you grow as you eat (radius ∝ mass^0.3), and the gravity range and strength grow smoothly with the mass (equal to the level values at each threshold). The level badge, the level bar, the death screen level and the compress lesson are hidden.
 - **Fire mode.** Move faster than 850 units/s and you heat up; after 0.2 s you catch fire (longer when you are only just faster). The speed is absolute: in open space a light player at full speed catches fire after about 0.6 s of boost (1 s from rest), a 1,600-mass player after about 1.7 s, and above about 2,800 mass boost alone is not enough (a fall into a giant's gravity well still is). While you blaze:
   - nobody can absorb you, and no gravity pulls you: you fly straight,
   - you crash the players you hit instead of absorbing them. A player that you could absorb breaks into pieces and dies (its death screen says "Crashed by"). A heavier player loses 12% of its mass as pieces at once, then it burns for 3.5 s and loses 7% of its mass per second as embers that fly out of its gravity well. Anyone can eat pieces and embers at once; the hit player can take them back only after 15 s. After a burn it cannot catch fire again for 3 s.
