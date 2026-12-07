@@ -1,21 +1,9 @@
-import type { KillCause } from '../core/Events';
 import { SLIME_COLORS } from '../core/GameConfig';
+import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
 
-export interface DeathInfo {
-  killerName: string;
-  /** How the player died: the death screen says "Absorbed by" or "Crashed by". */
-  cause: KillCause;
-  killerColor: number;
-  maxMass: number;
-  maxLevel: number;
-  /** False with compression levels off: the screen shows no level. */
-  levels: boolean;
-  /** Players absorbed or crashed. */
-  kills: number;
-  timeAlive: number;
-}
+export type { DeathInfo } from '../networking/Protocol';
 
 // The storage key keeps the old name (Massball): saved names stay after the rename.
 const NAME_KEY = 'massball.name';
@@ -41,9 +29,15 @@ export class Screens {
   private readonly start: HTMLElement;
   private readonly death: HTMLElement;
   private readonly nameInput: HTMLInputElement;
+  private readonly playButton: HTMLButtonElement;
+  private readonly statusEl: HTMLElement;
   private onPlay: ((name: string) => void) | null = null;
   private onTutorial: (() => void) | null = null;
   private onLevels: (() => void) | null = null;
+  private onMode: (() => void) | null = null;
+  private onMenu: (() => void) | null = null;
+  private online = false;
+  private busy = false;
 
   constructor(parent: HTMLElement, touch: boolean) {
     this.start = document.createElement('div');
@@ -65,8 +59,10 @@ export class Screens {
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button class="play" type="submit">Play</button>
         </form>
+        <p class="online-status" hidden></p>
         <div class="start-buttons">
-          <button class="howto" type="button">How to play</button>
+          <button class="howto tutorial" type="button">How to play</button>
+          <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
           <button class="howto levels" type="button" aria-pressed="true">Levels: On</button>
         </div>
         ${controls}
@@ -79,8 +75,12 @@ export class Screens {
 
     const input = this.start.querySelector<HTMLInputElement>('.name');
     const form = this.start.querySelector<HTMLFormElement>('.play-form');
-    if (!input || !form) throw new Error('Start screen markup is missing');
+    const playButton = this.start.querySelector<HTMLButtonElement>('.play');
+    const statusEl = this.start.querySelector<HTMLElement>('.online-status');
+    if (!input || !form || !playButton || !statusEl) throw new Error('Start screen markup is missing');
     this.nameInput = input;
+    this.playButton = playButton;
+    this.statusEl = statusEl;
     try {
       this.nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
     } catch {
@@ -90,12 +90,56 @@ export class Screens {
       e.preventDefault();
       this.play();
     });
-    this.start.querySelector('.howto:not(.levels)')?.addEventListener('click', () => this.onTutorial?.());
+    this.start.querySelector('.tutorial')?.addEventListener('click', () => this.onTutorial?.());
     this.start.querySelector('.levels')?.addEventListener('click', () => this.onLevels?.());
+    this.start.querySelector('.mode')?.addEventListener('click', () => this.onMode?.());
   }
 
   setLevelsHandler(handler: () => void): void {
     this.onLevels = handler;
+  }
+
+  /** Shows the Online / Solo switch (only when a server is set). */
+  setModeHandler(handler: () => void): void {
+    this.onMode = handler;
+    const button = this.start.querySelector<HTMLButtonElement>('.mode');
+    if (button) button.hidden = false;
+  }
+
+  /** "Menu" on the death screen (online: leave the room). */
+  setMenuHandler(handler: () => void): void {
+    this.onMenu = handler;
+  }
+
+  /** Online or solo play. Online, the room decides the levels, so that switch hides. */
+  setOnline(online: boolean): void {
+    this.online = online;
+    const button = this.start.querySelector<HTMLButtonElement>('.mode');
+    if (button) {
+      button.textContent = online ? 'Online' : 'Solo';
+      button.setAttribute('aria-pressed', String(online));
+    }
+    const levels = this.start.querySelector<HTMLButtonElement>('.levels');
+    if (levels) levels.hidden = online;
+    if (!online) this.setOnlineStatus(null);
+    this.updatePlayLabel();
+  }
+
+  /** A line over the buttons, for example "3 players online". */
+  setOnlineStatus(text: string | null): void {
+    this.statusEl.hidden = !text;
+    this.statusEl.textContent = text ?? '';
+  }
+
+  /** While connecting: the Play button is off and says so. */
+  setBusy(busy: boolean): void {
+    this.busy = busy;
+    this.playButton.disabled = busy;
+    this.updatePlayLabel();
+  }
+
+  private updatePlayLabel(): void {
+    this.playButton.textContent = this.busy ? 'Connecting…' : this.online ? 'Play online' : 'Play';
   }
 
   /** Shows the state of the levels switch (compression levels on or off). */
@@ -147,8 +191,10 @@ export class Screens {
           <div><dt>Time</dt><dd>${formatTime(info.timeAlive)}</dd></div>
         </dl>
         <button class="play again" type="button">Play again</button>
+        ${this.onMenu ? '<div class="start-buttons"><button class="howto menu" type="button">Menu</button></div>' : ''}
       </div>`;
     this.death.querySelector('.again')?.addEventListener('click', () => this.play());
+    this.death.querySelector('.menu')?.addEventListener('click', () => this.onMenu?.());
     this.start.classList.add('hidden');
     this.death.classList.remove('hidden');
   }

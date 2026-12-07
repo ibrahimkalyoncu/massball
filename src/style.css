@@ -737,6 +737,27 @@ body {
   color: #ffd36b;
 }
 
+.howto.mode[aria-pressed='true'] {
+  border-color: rgba(94, 242, 160, 0.75);
+  color: #7dffb6;
+}
+
+.howto[hidden] {
+  display: none;
+}
+
+.online-status {
+  margin: 10px 0 0;
+  color: #7dffb6;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.play:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .help,
 .install {
   margin: 12px 0 0;

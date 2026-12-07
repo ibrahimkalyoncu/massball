@@ -1,6 +1,6 @@
 # Massquishy (Alpha 01)
 
-A mobile-first 2D arena game. Its core is gravity: every body pulls on every other body, players are liquid droplets, and mass compresses like a collapsing star. This version is fully playable offline against AI opponents. Real multiplayer is not built yet (see [Multiplayer plan](#multiplayer-plan)).
+A mobile-first 2D arena game. Its core is gravity: every body pulls on every other body, players are liquid droplets, and mass compresses like a collapsing star. Play solo against AI opponents, or online with other people in one shared arena (see [Multiplayer](#multiplayer)).
 
 Stack: TypeScript (strict), PixiJS 8, Vite, Vitest, PWA (manifest and service worker).
 
@@ -23,8 +23,10 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run bench` | Headless simulation benchmark (default arena and 100 bots with 10,000 neutral objects). |
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, radii). |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`. |
+| `npm run server:dev` | Runs the multiplayer server locally on port 8787 (no Cloudflare account needed). |
+| `npm run server:deploy` | Deploys the multiplayer server to Cloudflare (run `npx wrangler login` first). |
 
-URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` or `?levels=1` (compression levels off or on, saved like the start screen switch). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` or `?levels=1` (compression levels off or on, saved like the start screen switch), `?server=http://localhost:8787` (use another multiplayer server, for example the local one; `?server=off` hides online play). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 
@@ -116,12 +118,14 @@ src/
                BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), StoneItems, Textures, Effects,
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
-  networking/  GameProtocol (message shapes), NetworkClient (LocalTransport + WebSocket client)
+  networking/  Protocol (messages, binary snapshots), Room (server arena, shared with the tests), OnlineSession (WebSocket client),
+               RemoteWorld (client copy of the server arena, interpolation), LocalTransport (solo), ServerAddress, Bytes
   tutorial/    TutorialScript (lessons, Snack, Big and Giant, progress; no DOM)
   ui/          Hud, Screens, TutorialOverlay (lesson card, target ring, edge arrow)
   pwa/         registerSW, sw.template.js
 tests/         unit tests
 bench/         benchmark and tuning scripts
+server/        Cloudflare Worker and Durable Object of the multiplayer server (wrangler.jsonc)
 ```
 
 The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has no DOM, PixiJS or timing code. Rendering only reads it.
@@ -182,20 +186,28 @@ On iPhone (Safari): open the HTTPS address, tap **Share → Add to Home Screen**
 
 For a quick test on a phone on the same Wi-Fi, `npm run dev` prints a LAN address. Over plain HTTP the game works, but the service worker and installation do not.
 
-## Multiplayer plan
+## Multiplayer
 
-The code is ready for an authoritative server, but no server exists yet:
+The start screen has an **Online / Solo** switch (saved; online is the default when a server is set). Online, everybody plays in one arena on the server, with bots: 16 bots minus one per human, at least 8 (an extra bot leaves at its next death, not in front of the players). If the server does not answer, Play starts solo and says so. Online, the room decides the compression levels (on), so the levels switch hides. "Menu" on the death screen leaves the room.
 
-- `World` is deterministic for a seed and inputs, and it does not depend on the browser, so its rules can be ported to a .NET server (fixed 30 Hz loop, same order of phases).
-- All control goes through `PlayerCommand`. Bots and humans use the same rules.
-- `networking/GameProtocol.ts` defines join, input (with sequence numbers and button flags), snapshot, event and ping messages. `NetworkClient` is a WebSocket client for them; `LocalTransport` is the offline stand-in used today.
+How it works:
 
-Next steps: a .NET WebSocket server that runs the simulation, interest management for snapshots, client-side interpolation of snapshots (the renderer already interpolates between ticks), and prediction for the local player.
+- **Server.** A Cloudflare Worker (`server/index.ts`) sends `/room/main` WebSockets to one Durable Object, `GameRoom`. It runs `networking/Room`: the same `World` and bots as solo play, at 30 Hz with `setInterval`, only while at least one client is connected. `/status` returns the number of humans for the start screen. A new arena starts when Cloudflare evicts the idle object.
+- **Client.** `OnlineSession` sends a hello (protocol version, screen aspect), a join with the name, and the input: when it changes (at most every 60 ms) and at least every 250 ms. The server stops a player after 0.6 s without input (hidden tab, lost connection).
+- **Snapshots.** 15 per second, binary. Every player (34 bytes) and stone item each time; neutral objects only near the client (its view at the zoom-out of spectating, plus a margin) and only as a delta: new or changed objects (28 bytes), moves of 0.2 units or more (8 bytes, positions in steps of arena size / 65535), removals, and absorbed objects (9 bytes; the client builds the absorb event from its copy). Other events go as JSON with their tick. Six clients in the default arena: about 0.6 ms of server CPU per tick and 26 KB/s per client.
+- **Drawing.** `RemoteWorld` keeps a `World` copy that the renderer and the HUD read as in solo play. It draws 4 ticks (133 ms) behind the newest snapshot and interpolates between the last two, so a late packet does not stop the motion. Events, new droplets, removals and the death wait for their tick, so an absorption shows when the bodies meet on screen.
+- **Tests.** `tests/network.test.ts` runs a `Room` with fake connections and checks that the client copy stays equal to the server arena (players, neutral objects in the interest area, positions), the death message, input, the input timeout and the bot count.
+
+Local test: `npm run server:dev`, then `npm run dev` and open `http://localhost:5173/?server=http://localhost:8787` (two tabs or two devices; on a phone use the LAN address of the PC).
+
+Deploy: `npx wrangler login` once, `npm run server:deploy`, then set `DEFAULT_SERVER` in `src/networking/ServerAddress.ts` to the printed workers.dev address and push. A change to the messages needs a new `PROTOCOL_VERSION`: old clients then get "A new version is out: reload the page".
+
+Next steps: prediction for the local player (it moves about 130 ms plus the network delay after the input today), more rooms when one gets full, and a smaller encoding if the data use is too high on mobile.
 
 ## Known limitations
 
 - Not tested on a physical iPhone. Touch controls, safe areas and frame rate on iOS still need a device test.
-- No real multiplayer; the network client is not connected to anything.
+- Online play has no prediction yet: your own body reacts after about 130 ms plus the network delay.
 - All balance values are first guesses. `npm run tune` and the bots help, but play testing decides.
 - High compression levels (6–7) are possible but rare in an offline arena with 16 bots, because decay and the food supply limit growth.
 - The jelly shape is cosmetic; collisions use circles.

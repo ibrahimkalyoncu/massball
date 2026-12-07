@@ -8,8 +8,10 @@ import type { GameConfig } from './GameConfig';
  *   ?dpr=2                      render resolution limit
  *   ?tutorial                   start with the tutorial, also after it was seen
  *   ?levels=0                   no compression levels: the player grows as it eats
+ *   ?server=http://localhost:8787   another multiplayer server (local test); ?server=off: none
  */
 export interface GameOptions {
+  server?: string;
   debug: boolean;
   bots?: number;
   worldSize?: number;
@@ -29,6 +31,7 @@ export function readUrlOptions(search: string): GameOptions {
     return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
   };
   return {
+    server: params.get('server') ?? undefined,
     debug: params.has('debug'),
     bots: num('bots', 0, 200),
     worldSize: num('world', 1500, 20000),

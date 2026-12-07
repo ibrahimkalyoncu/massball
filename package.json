@@ -6,23 +6,27 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p server/tsconfig.json && vite build",
     "preview": "vite preview --host",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p server/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "vitest run --config bench/vitest.config.ts",
     "tune": "vitest run --config bench/vitest.config.ts bench/tuning.test.ts",
     "balance": "vitest run --config bench/vitest.config.ts bench/balance.test.ts --silent=false",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "server:dev": "wrangler dev -c server/wrangler.jsonc --ip 0.0.0.0",
+    "server:deploy": "wrangler deploy -c server/wrangler.jsonc"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260713.1",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.110.0"
   }
 }

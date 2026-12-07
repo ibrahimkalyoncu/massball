@@ -376,10 +376,30 @@ export class BotManager {
     });
   }
 
+  /**
+   * Wanted number of bots (the server lowers it when humans join). Extra bots
+   * leave only when they die: they do not vanish in front of the players.
+   */
+  target = -1;
+
+  /** Sets the wanted number of bots: new ones spawn now, extra ones retire at their next death. */
+  setTarget(count: number): void {
+    this.target = Math.max(0, Math.round(count));
+    if (this.brains.length < this.target) this.spawnBots(this.target - this.brains.length);
+  }
+
   spawnBots(count: number): void {
     const rng = this.world.rng;
-    for (let i = 0; i < count; i++) {
-      const name = BOT_NAMES[i % BOT_NAMES.length] + (i >= BOT_NAMES.length ? ` ${Math.floor(i / BOT_NAMES.length) + 1}` : '');
+    const used = new Set(this.brains.map((b) => b.name));
+    let i = 0;
+    for (let added = 0; added < count; added++) {
+      // The first name that no bot has (retired bots free their names).
+      let name = '';
+      do {
+        name = BOT_NAMES[i % BOT_NAMES.length] + (i >= BOT_NAMES.length ? ` ${Math.floor(i / BOT_NAMES.length) + 1}` : '');
+        i++;
+      } while (used.has(name));
+      used.add(name);
       const brain = new BotBrain(
         name,
         { aggression: rng.range(0.2, 0.95), caution: rng.range(0.2, 0.9), skill: rng.range(0.35, 0.95) },
@@ -393,6 +413,12 @@ export class BotManager {
   /** Call once per simulation tick, before world.step(). */
   update(dt: number): void {
     const world = this.world;
+    if (this.target >= 0 && this.brains.length > this.target) {
+      // Dead extra bots retire instead of a respawn.
+      for (let i = this.brains.length - 1; i >= 0 && this.brains.length > this.target; i--) {
+        if (this.brains[i].playerId < 0) this.brains.splice(i, 1);
+      }
+    }
     for (const brain of this.brains) {
       if (brain.playerId < 0) {
         brain.respawnIn -= dt;

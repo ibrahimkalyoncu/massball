@@ -3,3 +3,5 @@ dist/
 .playwright-mcp/
 *.log
 .DS_Store
+.wrangler/
+.dev.vars

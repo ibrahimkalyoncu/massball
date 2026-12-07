@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import { BotManager } from '../src/ai/BotController';
+import { createConfig, type GameConfig } from '../src/core/GameConfig';
+import { World } from '../src/core/World';
+import { Kind } from '../src/entities/Entity';
+import { ByteReader, ByteWriter } from '../src/networking/Bytes';
+import {
+  CloseCode,
+  decodeSnapshot,
+  encodeText,
+  moveStep,
+  PROTOCOL_VERSION,
+  type DeathInfo,
+  type ServerTextMessage,
+  type Snapshot,
+} from '../src/networking/Protocol';
+import { RemoteWorld } from '../src/networking/RemoteWorld';
+import { cleanName, Room, type Connection, type RoomClient } from '../src/networking/Room';
+
+type Message = { text: ServerTextMessage } | { snap: Snapshot; bytes: number };
+
+class FakeConnection implements Connection {
+  readonly inbox: Message[] = [];
+  closedWith = -1;
+  private step = 1;
+
+  send(data: string | ArrayBuffer): void {
+    if (typeof data === 'string') {
+      const text = JSON.parse(data) as ServerTextMessage;
+      if (text.t === 'welcome') this.step = moveStep(text.width, text.height);
+      this.inbox.push({ text });
+    } else {
+      this.inbox.push({ snap: decodeSnapshot(data, this.step), bytes: data.byteLength });
+    }
+  }
+
+  close(code: number): void {
+    this.closedWith = code;
+  }
+
+  take(): Message[] {
+    return this.inbox.splice(0, this.inbox.length);
+  }
+}
+
+function smallConfig(): GameConfig {
+  const cfg = createConfig();
+  cfg.world.width = 2400;
+  cfg.world.height = 2400;
+  for (const t of cfg.neutrals.types) t.count = Math.round(t.count / 4);
+  cfg.bots.count = 6;
+  return cfg;
+}
+
+function connect(room: Room): { conn: FakeConnection; client: RoomClient } {
+  const conn = new FakeConnection();
+  const client = room.connect(conn);
+  if (!client) throw new Error('room full');
+  room.message(client, encodeText({ t: 'hello', v: PROTOCOL_VERSION, aspect: 2 }));
+  return { conn, client };
+}
+
+/** Feeds the server messages into the client copy in their order, as OnlineSession does. */
+function feed(remote: RemoteWorld, messages: Message[]): void {
+  for (const m of messages) {
+    if ('snap' in m) {
+      remote.addSnapshot(m.snap);
+      continue;
+    }
+    const t = m.text;
+    if (t.t === 'players') remote.addPlayers(t.list);
+    else if (t.t === 'events') remote.addEvents(t.list);
+    else if (t.t === 'died') remote.addDeath(t.tick, t.killerId, t.info);
+  }
+}
+
+/** A copy with no render delay: after a long batch of ticks it jumps to the newest snapshot. */
+function mirror(cfg: GameConfig): RemoteWorld {
+  return new RemoteWorld(cfg, cfg.simulation.tickRate, 0);
+}
+
+function expectSameState(room: Room, client: RoomClient, remote: RemoteWorld): void {
+  const world = room.world;
+  const copy = remote.world;
+  expect(copy.players.map((p) => p.id).sort()).toEqual(world.players.map((p) => p.id).sort());
+  for (const p of world.players) {
+    const q = copy.getPlayer(p.id);
+    expect(q).toBeDefined();
+    if (!q) continue;
+    expect(q.x).toBeCloseTo(p.x, 2);
+    expect(q.y).toBeCloseTo(p.y, 2);
+    expect(q.mass).toBeCloseTo(p.mass, 1);
+    expect(q.compressionLevel).toBe(p.compressionLevel);
+    expect(q.radius).toBeCloseTo(p.radius, 1);
+    expect(q.blazing).toBe(p.blazing);
+  }
+  const neutralIds = copy.entities.filter((e) => e.kind === Kind.Neutral).map((e) => e.id);
+  expect(neutralIds.sort((a, b) => a - b)).toEqual([...client.known.keys()].sort((a, b) => a - b));
+  for (const id of neutralIds) {
+    const e = copy.entities.find((x) => x.id === id);
+    const s = world.entities.find((x) => x.id === id);
+    expect(s).toBeDefined();
+    if (!e || !s) continue;
+    // Moves are sent from 0.2 units on, in steps of size / 65535.
+    expect(Math.abs(e.x - s.x)).toBeLessThan(0.25);
+    expect(Math.abs(e.y - s.y)).toBeLessThan(0.25);
+    expect(e.mass).toBeCloseTo(s.mass, 2);
+    expect(e.ownerId).toBe(s.ownerId);
+  }
+}
+
+describe('bytes', () => {
+  it('reads back what it wrote, and clamps integers', () => {
+    const w = new ByteWriter(4);
+    w.u8(300);
+    w.i8(-3);
+    w.u16(65535);
+    w.i16(-40000);
+    w.u32(4000000000);
+    w.f32(1.5);
+    const r = new ByteReader(w.toArrayBuffer());
+    expect([r.u8(), r.i8(), r.u16(), r.i16(), r.u32(), r.f32()]).toEqual([255, -3, 65535, -32768, 4000000000, 1.5]);
+    expect(r.remaining).toBe(0);
+  });
+});
+
+describe('player names', () => {
+  it('keeps letters, removes control characters and limits the length', () => {
+    expect(cleanName('  Halil\u0000\n ')).toBe('Halil');
+    expect(cleanName('ÇağrıŞükrü1234567890')).toBe('ÇağrıŞükrü123456');
+    expect(cleanName('')).toBe('Player');
+    expect(cleanName(42)).toBe('Player');
+  });
+});
+
+describe('room', () => {
+  it('closes a client with another protocol version', () => {
+    const room = new Room(smallConfig());
+    const conn = new FakeConnection();
+    const client = room.connect(conn);
+    if (!client) throw new Error('room full');
+    room.message(client, JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION + 1, aspect: 2 }));
+    expect(conn.closedWith).toBe(CloseCode.Version);
+    expect(room.clientCount).toBe(0);
+  });
+
+  it('welcomes a client, spawns its player and moves it with the input', () => {
+    const cfg = smallConfig();
+    const room = new Room(cfg);
+    const { conn, client } = connect(room);
+    const first = conn.take();
+    expect(first[0]).toEqual({ text: expect.objectContaining({ t: 'welcome', v: PROTOCOL_VERSION, levels: cfg.compression.enabled }) });
+    expect(first[1]).toEqual({ text: expect.objectContaining({ t: 'players' }) });
+
+    room.message(client, encodeText({ t: 'join', name: 'Halil' }));
+    const p = room.world.getPlayer(client.playerId);
+    expect(p?.name).toBe('Halil');
+    for (let i = 0; i < 2; i++) room.tick();
+    const messages = conn.take();
+    const snaps = messages.flatMap((m) => ('snap' in m ? [m.snap] : []));
+    expect(snaps.length).toBe(1);
+    expect(snaps[0].you).toBe(client.playerId);
+    expect(messages.some((m) => 'text' in m && m.text.t === 'players' && m.text.list.some((i) => i.name === 'Halil'))).toBe(true);
+
+    const x0 = p?.x ?? 0;
+    room.message(client, encodeText({ t: 'input', seq: 1, mx: 1, my: 0, b: 0 }));
+    for (let i = 0; i < 12; i++) {
+      room.message(client, encodeText({ t: 'input', seq: 2 + i, mx: 1, my: 0, b: 0 }));
+      room.tick();
+    }
+    expect((p?.x ?? 0) - x0).toBeGreaterThan(20);
+  });
+
+  it('stops a player whose input stopped coming', () => {
+    const room = new Room(smallConfig());
+    const { client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'A' }));
+    room.message(client, encodeText({ t: 'input', seq: 1, mx: 1, my: 0, b: 1 }));
+    for (let i = 0; i < 30; i++) room.tick();
+    const p = room.world.getPlayer(client.playerId);
+    expect(p?.command.moveX).toBe(0);
+    expect(p?.command.boost).toBe(false);
+  });
+
+  it('keeps the client copy equal to the server arena', () => {
+    const cfg = smallConfig();
+    const room = new Room(cfg);
+    const { conn, client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'Mirror' }));
+    const remote = mirror(createConfig());
+    let seq = 0;
+    let eaten = 0;
+    for (let round = 0; round < 6; round++) {
+      for (let i = 0; i < 40; i++) {
+        // Steer in a circle with boost now and then: food moves, droplets appear and go.
+        const a = (round * 40 + i) * 0.05;
+        room.message(client, encodeText({ t: 'input', seq: ++seq, mx: Math.cos(a), my: Math.sin(a), b: i % 20 < 8 ? 1 : 0 }));
+        room.tick();
+      }
+      feed(remote, conn.take());
+      remote.update(0);
+      expect(remote.localId).toBe(client.playerId >= 0 ? client.playerId : -1);
+      expectSameState(room, client, remote);
+      eaten += remote.world.drainEvents().filter((e) => e.type === 'absorb' && e.preyKind === Kind.Neutral).length;
+    }
+    // Food absorptions come as packed records and become absorb events on the client.
+    expect(eaten).toBeGreaterThan(0);
+  });
+
+  it('sends a small delta after the first snapshot', () => {
+    const room = new Room(smallConfig());
+    const { conn, client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'A' }));
+    for (let i = 0; i < 2; i++) room.tick();
+    const first = conn.take().flatMap((m) => ('snap' in m ? [m.bytes] : []));
+    for (let i = 0; i < 2; i++) room.tick();
+    const second = conn.take().flatMap((m) => ('snap' in m ? [m.bytes] : []));
+    expect(first[0]).toBeGreaterThan(second[0] * 2);
+    expect(second[0]).toBeLessThan(6000);
+  });
+
+  it('tells the client about its death at the right tick', () => {
+    const cfg = smallConfig();
+    const room = new Room(cfg);
+    const { conn, client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'Victim' }));
+    const remote = mirror(createConfig());
+    const deaths: { killerId: number; info: DeathInfo }[] = [];
+    remote.onDied = (killerId, info) => deaths.push({ killerId, info });
+    for (let i = 0; i < 4; i++) room.tick();
+    feed(remote, conn.take());
+    remote.update(0);
+
+    const victim = room.world.getPlayer(client.playerId);
+    if (!victim) throw new Error('no player');
+    victim.spawnProtection = 0;
+    const big = room.world.createPlayer('Big', true, victim.mass * 20, victim.x + 1, victim.y);
+    for (let i = 0; i < 40 && client.playerId >= 0; i++) room.tick();
+    expect(client.playerId).toBe(-1);
+    for (let i = 0; i < 40; i++) room.tick();
+    feed(remote, conn.take());
+    remote.update(0);
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0].killerId).toBe(big.id);
+    expect(deaths[0].info).toEqual(expect.objectContaining({ killerName: 'Big', cause: 'absorbed', levels: cfg.compression.enabled }));
+    expect(remote.world.getPlayer(victim.id)).toBeUndefined();
+    expect(remote.focusId).toBe(big.id);
+
+    // Play again: a new player for the same connection.
+    room.message(client, encodeText({ t: 'join', name: 'Victim' }));
+    expect(client.playerId).toBeGreaterThan(big.id);
+  });
+
+  it('removes the player of a client that leaves', () => {
+    const room = new Room(smallConfig());
+    const { client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'A' }));
+    const id = client.playerId;
+    room.disconnect(client);
+    room.tick();
+    expect(room.world.getPlayer(id)).toBeUndefined();
+    expect(room.humanCount).toBe(0);
+  });
+});
+
+describe('bots', () => {
+  it('retires extra bots at their death instead of a respawn', () => {
+    const world = new World(smallConfig());
+    const bots = new BotManager(world);
+    bots.spawnBots(5);
+    bots.setTarget(3);
+    expect(bots.brains).toHaveLength(5);
+    for (const brain of bots.brains.slice(0, 2)) {
+      const p = world.getPlayer(brain.playerId);
+      if (p) world.removePlayer(p);
+    }
+    bots.update(world.dt);
+    bots.update(world.dt);
+    expect(bots.brains).toHaveLength(3);
+    bots.setTarget(4);
+    expect(bots.brains).toHaveLength(4);
+    expect(new Set(bots.brains.map((b) => b.name)).size).toBe(4);
+  });
+});

@@ -3,7 +3,9 @@ import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
 import { createCommand } from '../input/PlayerCommand';
-import { LocalTransport } from '../networking/NetworkClient';
+import { LocalTransport } from '../networking/LocalTransport';
+import { ConnectionError, fetchOnlineCount, OnlineSession } from '../networking/OnlineSession';
+import { serverAddress } from '../networking/ServerAddress';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
 import { getCompressionLevel } from '../physics/MassModel';
 import { refreshPlayerDerived } from '../systems/CompressionSystem';
@@ -63,10 +65,30 @@ function saveLevels(on: boolean): void {
   }
 }
 
+/** The Online / Solo switch of the start screen. Online is the default when a server is set. */
+const MODE_KEY = 'massball.mode';
+
+function savedOnline(): boolean {
+  try {
+    return localStorage.getItem(MODE_KEY) !== 'solo';
+  } catch {
+    return true;
+  }
+}
+
+function saveOnline(on: boolean): void {
+  try {
+    localStorage.setItem(MODE_KEY, on ? 'online' : 'solo');
+  } catch {
+    // Private mode: the choice lasts until the page closes.
+  }
+}
+
 /**
  * Client-side game: connects the simulation, the bots, input, rendering and
- * the UI. The offline version runs the simulation locally through
- * LocalTransport; a networked version would swap in a WebSocket transport.
+ * the UI. Solo play runs the simulation locally through LocalTransport.
+ * Online play shows the server's arena through an OnlineSession: the input
+ * goes to the server and the world on screen is a RemoteWorld copy.
  */
 export class Game {
   private readonly cfg: GameConfig;
@@ -90,6 +112,14 @@ export class Game {
   private readonly controls: HTMLElement;
   private readonly options: GameOptions;
   private readonly touch: boolean;
+  /** The multiplayer server, or null (solo only). */
+  private readonly server: string | null;
+  private online: OnlineSession | null = null;
+  private onlineMode = false;
+  private connecting = false;
+  /** The levels switch of solo play, kept while the online room decides. */
+  private offlineLevels = true;
+  private lastAspect = 0;
 
   private state: State = 'menu';
   private localId = -1;
@@ -117,6 +147,8 @@ export class Game {
     // ?levels=0/1 wins and is saved; else the last choice of the start screen.
     if (options.levels !== undefined) saveLevels(options.levels);
     else this.cfg.compression.enabled = savedLevels() ?? this.cfg.compression.enabled;
+    this.server = serverAddress(options.server);
+    this.onlineMode = this.server !== null && savedOnline();
     this.touch = window.matchMedia('(any-pointer: coarse)').matches;
     root.classList.toggle('touch', this.touch);
 
@@ -176,6 +208,9 @@ export class Game {
     this.screens.setTutorialHandler(() => this.startTutorial());
     this.screens.setLevels(this.cfg.compression.enabled);
     this.screens.setLevelsHandler(() => this.setLevels(!this.cfg.compression.enabled));
+    if (this.server) this.screens.setModeHandler(() => this.setOnlineMode(!this.onlineMode));
+    this.screens.setOnline(this.onlineMode);
+    this.screens.setMenuHandler(() => this.toMenu());
     this.tutorialOverlay.setHandlers(
       () => this.endTutorial(),
       () => this.endTutorial(),
@@ -183,8 +218,8 @@ export class Game {
     if (this.options.tutorial || !tutorialSeen()) {
       this.startTutorial();
     } else {
-      this.screens.showStart();
       this.setState('menu');
+      this.showStart();
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -241,8 +276,38 @@ export class Game {
     this.switchWorld(this.arena);
     this.localId = -1;
     this.spectateId = -1;
-    this.screens.showStart();
     this.setState('menu');
+    this.showStart();
+  }
+
+  /** The start screen; online, with the number of players in the room. */
+  private showStart(): void {
+    this.screens.showStart();
+    const server = this.server;
+    if (!server || !this.onlineMode) return;
+    void fetchOnlineCount(server).then((n) => {
+      if (!this.onlineMode || this.state !== 'menu') return;
+      this.screens.setOnlineStatus(n === null ? 'Server offline: Play starts solo' : n === 0 ? 'Nobody online yet: the bots wait for you' : n === 1 ? '1 player online' : `${n} players online`);
+    });
+  }
+
+  private setOnlineMode(on: boolean): void {
+    this.onlineMode = on && this.server !== null;
+    saveOnline(this.onlineMode);
+    this.screens.setOnline(this.onlineMode);
+    if (this.state === 'menu') this.showStart();
+  }
+
+  /** "Menu" on the death screen: back to the start screen (online: leave the room). */
+  private toMenu(): void {
+    if (this.online) {
+      this.leaveOnline(null);
+      return;
+    }
+    this.localId = -1;
+    this.deathInfo = null;
+    this.setState('menu');
+    this.showStart();
   }
 
   private switchWorld(world: World): void {
@@ -253,6 +318,18 @@ export class Game {
   }
 
   private play(name: string): void {
+    if (this.online) {
+      this.joinOnline(name);
+      return;
+    }
+    if (this.onlineMode && this.server) {
+      void this.startOnline(this.server, name);
+      return;
+    }
+    this.playOffline(name);
+  }
+
+  private playOffline(name: string): void {
     const old = this.world.getPlayer(this.localId);
     if (old) this.world.removePlayer(old);
     this.input.reset();
@@ -262,6 +339,78 @@ export class Game {
     this.snapCamera = true;
     this.screens.hideAll();
     this.setState('playing');
+  }
+
+  private viewAspect(): number {
+    const cam = this.renderer.camera;
+    return cam.viewWidth / Math.max(1, cam.viewHeight);
+  }
+
+  /** Connects to the online room and joins it. If that fails, the game starts solo. */
+  private async startOnline(server: string, name: string): Promise<void> {
+    if (this.connecting) return;
+    this.connecting = true;
+    this.screens.setBusy(true);
+    let session: OnlineSession;
+    try {
+      session = await OnlineSession.connect(server, this.cfg, this.viewAspect());
+    } catch (err) {
+      this.connecting = false;
+      this.screens.setBusy(false);
+      if (this.state !== 'menu' && this.state !== 'dead') return;
+      const text = err instanceof ConnectionError ? err.message : 'The server is not reachable';
+      this.playOffline(name);
+      this.hud.toast(`${text}. Playing solo`, 3, 'bad');
+      return;
+    }
+    this.connecting = false;
+    this.screens.setBusy(false);
+    if (this.state !== 'menu' && this.state !== 'dead') {
+      // The tutorial started while it connected.
+      session.close();
+      return;
+    }
+    this.offlineLevels = this.cfg.compression.enabled;
+    this.cfg.compression.enabled = session.levels;
+    session.onClose = (reason) => this.leaveOnline(reason);
+    session.remote.onDied = (killerId, info) => this.died(info, killerId);
+    this.online = session;
+    this.lastAspect = this.viewAspect();
+    this.world = session.remote.world;
+    this.renderer.clearWorldState();
+    this.joinOnline(name);
+  }
+
+  private joinOnline(name: string): void {
+    const session = this.online;
+    if (!session) return;
+    this.input.reset();
+    session.join(name);
+    this.localId = -1;
+    this.spectateId = -1;
+    this.deathInfo = null;
+    this.snapCamera = true;
+    this.screens.hideAll();
+    this.setState('playing');
+  }
+
+  /** Back to the solo arena and the start screen; `reason` says why when the connection ended. */
+  private leaveOnline(reason: string | null): void {
+    const session = this.online;
+    if (!session) return;
+    this.online = null;
+    session.onClose = null;
+    session.remote.onDied = null;
+    session.close();
+    this.setLevels(this.offlineLevels);
+    this.switchWorld(this.arena);
+    this.input.reset();
+    this.localId = -1;
+    this.spectateId = -1;
+    this.deathInfo = null;
+    this.setState('menu');
+    this.showStart();
+    if (reason) this.hud.toast(reason, 2.6, 'bad');
   }
 
   /** Turns the compression levels on or off in the running arena (start screen switch). */
@@ -275,20 +424,28 @@ export class Game {
     this.screens.setLevels(on);
   }
 
-    private onKill(victim: Player, killer: Player, cause: KillCause): void {
-    if (victim.id !== this.localId) return;
-    this.deathInfo = {
-      killerName: killer.name,
-      cause,
-      killerColor: killer.color,
-      maxMass: victim.stats.maxMass,
-      maxLevel: victim.stats.maxLevel,
-      levels: this.cfg.compression.enabled,
-      kills: victim.stats.kills,
-      timeAlive: this.world.time - victim.stats.spawnTime,
-    };
+  private onKill(victim: Player, killer: Player, cause: KillCause): void {
+    if (victim.id !== this.localId || this.online) return;
+    this.died(
+      {
+        killerName: killer.name,
+        cause,
+        killerColor: killer.color,
+        maxMass: victim.stats.maxMass,
+        maxLevel: victim.stats.maxLevel,
+        levels: this.cfg.compression.enabled,
+        kills: victim.stats.kills,
+        timeAlive: this.world.time - victim.stats.spawnTime,
+      },
+      killer.id,
+    );
+  }
+
+  /** The local player died: spectate the killer, then show the death screen. */
+  private died(info: DeathInfo, killerId: number): void {
+    this.deathInfo = info;
     this.deathTimer = 1.1;
-    this.spectateId = killer.id;
+    this.spectateId = killerId;
     this.localId = -1;
     this.input.reset();
     this.setState('dead');
@@ -298,16 +455,19 @@ export class Game {
 
   private tick(dt: number): void {
     if (this.orientationPaused) return;
+    if (this.online) {
+      // The server runs the arena: only the input goes out.
+      const local = this.world.getPlayer(this.localId);
+      if (local && this.state === 'playing') {
+        this.writeLocalCommand(local);
+        this.online.sendInput(this.localCommand, dt);
+      }
+      return;
+    }
     if (this.tutorial) this.localId = this.tutorial.localId;
     const local = this.world.getPlayer(this.localId);
     if (local && (this.state === 'playing' || this.state === 'tutorial')) {
-      const cam = this.renderer.camera;
-      const screen = {
-        x: cam.worldToScreenX(local.x),
-        y: cam.worldToScreenY(local.y),
-        radius: local.radius * cam.zoom,
-      };
-      this.input.writeCommand(this.localCommand, screen, Math.min(cam.viewWidth, cam.viewHeight));
+      this.writeLocalCommand(local);
       this.transport.sendCommand(local.id, this.localCommand);
     }
     if (this.tutorial) this.tutorial.update(dt);
@@ -317,7 +477,33 @@ export class Game {
     this.simMs += (this.tickSimMs - this.simMs) * 0.1;
   }
 
+  private writeLocalCommand(local: Player): void {
+    const cam = this.renderer.camera;
+    const screen = {
+      x: cam.worldToScreenX(local.x),
+      y: cam.worldToScreenY(local.y),
+      radius: local.radius * cam.zoom,
+    };
+    this.input.writeCommand(this.localCommand, screen, Math.min(cam.viewWidth, cam.viewHeight));
+  }
+
   private frame(alpha: number, frameDt: number): void {
+    const online = this.online;
+    if (online) {
+      // The copy of the server arena is already interpolated: alpha 1.
+      online.update(frameDt);
+      alpha = 1;
+      const id = online.remote.localId;
+      if (this.state === 'playing' && id >= 0 && id !== this.localId) {
+        this.localId = id;
+        this.snapCamera = true;
+      }
+      const aspect = this.viewAspect();
+      if (Math.abs(aspect - this.lastAspect) > 0.05) {
+        this.lastAspect = aspect;
+        online.sendView(aspect);
+      }
+    }
     const world = this.world;
     const events = world.drainEvents();
     const tutorial = this.tutorial;
@@ -355,7 +541,8 @@ export class Game {
     if (this.debug) {
       const stats = this.renderer.stats;
       this.hud.setDebug(
-        `${this.fps.toFixed(0)} fps | render ${this.renderMs.toFixed(1)} ms | sim ${this.simMs.toFixed(2)} ms/tick | ` +
+        `${this.fps.toFixed(0)} fps | render ${this.renderMs.toFixed(1)} ms | ` +
+          (this.online ? `online, ${this.online.remote.bufferMs.toFixed(0)} ms behind | ` : `sim ${this.simMs.toFixed(2)} ms/tick | `) +
           `entities ${world.entities.length} | players ${world.players.length} | drawn ${stats.neutralsDrawn}+${stats.playersDrawn}`,
       );
     } else {
@@ -370,7 +557,7 @@ export class Game {
     if (!target) {
       // Spectate: the killer after a death, otherwise the heaviest player.
       zoomOut = 1.25;
-      target = this.world.getPlayer(this.spectateId) ?? null;
+      target = this.world.getPlayer(this.spectateId) ?? (this.online ? this.world.getPlayer(this.online.remote.focusId) : undefined) ?? null;
       if (!target) {
         for (const p of this.world.players) if (!target || p.mass > target.mass) target = p;
         if (target) this.spectateId = target.id;

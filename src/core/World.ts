@@ -25,7 +25,7 @@ export type KillListener = (victim: Player, killer: Player, cause: KillCause) =>
 /**
  * The simulation state and the fixed-timestep update. It has no rendering,
  * DOM or timing code, so it runs the same in the browser, in tests, in the
- * benchmark and (ported) on a future authoritative server.
+ * benchmark and on the multiplayer server (networking/Room).
  */
 export class World {
   readonly config: GameConfig;
@@ -274,6 +274,14 @@ export class World {
     if (!this.stepping) this.flush();
   }
 
+  /**
+   * Adds an entity that this world does not create itself: the network client
+   * mirrors the bodies of the server with it. It joins at the next flush().
+   */
+  insert(e: Entity): void {
+    this.pendingAdd.push(e);
+  }
+
   // ---------------------------------------------------------------- removal
 
   /** Marks an entity for removal. It leaves the arrays at the next flush. */
@@ -281,6 +289,12 @@ export class World {
     e.alive = false;
     this.hasRemovals = true;
     if (!this.stepping) this.flush();
+  }
+
+  /** Like removeEntity, but without the flush: many removals, then one flush() (network mirror). */
+  discard(e: Entity): void {
+    e.alive = false;
+    this.hasRemovals = true;
   }
 
   /** Bookkeeping when `killer` kills `victim`; the caller already moved or released its mass. */
