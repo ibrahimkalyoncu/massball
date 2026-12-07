@@ -26,7 +26,7 @@ function blazing(world: World, mass: number, x: number, y: number): Player {
 }
 
 describe('fire mode', () => {
-  it('a light player catches fire when it boosts, and the flame goes out when it slows down', () => {
+  it('a light player catches fire when it boosts, and the flame burns on for a while after it slows down', () => {
     const world = testWorld();
     const p = world.createPlayer('p', true, 300, 500, CENTER);
     const events = boostRight(world, p, 1.5);
@@ -36,13 +36,30 @@ describe('fire mode', () => {
     p.command.boost = false;
     p.command.moveX = 0;
     const later: GameEvent[] = [];
-    for (let i = 0; i < Math.round(2 / world.dt); i++) {
-      world.step();
-      later.push(...world.drainEvents());
-    }
+    const run = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds / world.dt); i++) {
+        world.step();
+        later.push(...world.drainEvents());
+      }
+    };
+    const burnOut = world.config.fire.burnOutTime;
+    run(burnOut * 0.6);
+    // Slow already, but still on fire.
+    expect(Math.hypot(p.vx, p.vy)).toBeLessThan(world.config.fire.igniteSpeed);
+    expect(p.blazing).toBe(true);
+    run(burnOut * 0.4 + 1.5);
     expect(p.blazing).toBe(false);
     expect(p.heat).toBe(0);
     expect(later.some((e) => e.type === 'fire' && !e.on && e.playerId === p.id)).toBe(true);
+  });
+
+  it('loses heat fast when it slows down before it catches fire', () => {
+    const world = testWorld();
+    const p = world.createPlayer('p', true, 300, 500, CENTER);
+    p.heat = 0.9;
+    for (let i = 0; i < Math.round((world.config.fire.coolDownTime + 0.1) / world.dt); i++) world.step();
+    expect(p.blazing).toBe(false);
+    expect(p.heat).toBe(0);
   });
 
   it('a heavy player is too slow to catch fire with boost alone', () => {

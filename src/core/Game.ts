@@ -19,6 +19,7 @@ import { World } from './World';
 
 type State = 'menu' | 'playing' | 'dead' | 'tutorial';
 
+// The storage key keeps the old name (Massball): saved data stays after the rename.
 const TUTORIAL_KEY = 'massball.tutorial';
 
 function tutorialSeen(): boolean {
@@ -127,7 +128,7 @@ export class Game {
     if (options.debug) {
       // Inspection from the browser console on a test device (?debug only).
       const game = this;
-      (window as unknown as { massball: unknown }).massball = {
+      (window as unknown as { massquishy: unknown }).massquishy = {
         get world(): World {
           return game.world;
         },

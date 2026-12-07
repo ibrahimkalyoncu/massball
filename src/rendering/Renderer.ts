@@ -546,7 +546,9 @@ export class Renderer {
     if (p.stoneTimer > 0) stoneTarget = p.stoneTimer < 1.5 && Math.sin(this.time * 16) > 0 ? 0.4 : 1;
     v.stone += (stoneTarget - v.stone) * (1 - Math.exp(-14 * dt));
     if (v.stone < 0.003) v.stone = 0;
-    v.blaze += ((p.blazing ? 1 : 0) - v.blaze) * (1 - Math.exp(-10 * dt));
+    // The flame gets smaller while it burns down after the player slowed down.
+    const blazeTarget = p.blazing ? 0.4 + 0.6 * p.heat : 0;
+    v.blaze += (blazeTarget - v.blaze) * (1 - Math.exp(-10 * dt));
     if (v.blaze < 0.003) v.blaze = 0;
     v.burn += ((p.burnTimer > 0 ? Math.min(1, p.burnTimer * 2) : 0) - v.burn) * (1 - Math.exp(-8 * dt));
     if (v.burn < 0.003) v.burn = 0;

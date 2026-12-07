@@ -1,10 +1,10 @@
-# Massball (Alpha 01)
+# Massquishy (Alpha 01)
 
 A mobile-first 2D arena game. Its core is gravity: every body pulls on every other body, players are liquid droplets, and mass compresses like a collapsing star. This version is fully playable offline against AI opponents. Real multiplayer is not built yet (see [Multiplayer plan](#multiplayer-plan)).
 
 Stack: TypeScript (strict), PixiJS 8, Vite, Vitest, PWA (manifest and service worker).
 
-**Play:** https://ibrahimkalyoncu.github.io/massball/ (phone in landscape, or desktop). Each push to `main` builds, tests and deploys to GitHub Pages.
+**Play:** https://ibrahimkalyoncu.github.io/massquishy/ (phone in landscape, or desktop). Each push to `main` builds, tests and deploys to GitHub Pages.
 
 ## Quick start
 
@@ -24,7 +24,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, radii). |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`. |
 
-URL options for testing on a device: `?debug` (performance line, and `window.massball` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 
@@ -71,7 +71,7 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
   - nobody can absorb you,
   - a touch sets a player that you cannot absorb on fire. It burns for 3.5 s and loses 7% of its mass per second (about a fifth in all) as embers that fly out of its gravity well. Anyone can eat the embers at once; the burning player can take them back only after 15 s. After a burn it cannot catch fire again for 3 s.
 
-  The flame goes out 0.6 s after you are slower again. Bots catch fire when they flee or chase, run up at bigger players to burn them, and push blazing players away.
+  When you slow down, the flame burns on and goes out after 2.5 s (it gets smaller; speed fills it again). Heat that did not ignite yet goes in 0.6 s. Bots catch fire when they flee or chase, run up at bigger players to burn them, and push blazing players away.
 - **Stone mode** (off for now: `stone.enabled`). Stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
   - you are 30% faster, nobody can absorb you, and you do not shatter when you absorb a player,
   - a hit on a body you cannot absorb breaks pieces off it. The broken share is `Q / Q*` with `Q = ½ × v² × m_stone / (m_stone + m_target)` (the closing speed `v` along the contact, `Q*` = `stone.criticalEnergy`), at most 60% for a player. So speed counts most, and a heavier target breaks less: with full boost into a player at rest, an equal player loses 60%, a player 4× heavier about a third, a player 10× heavier about 15%. Hits slower than 160 units/s break nothing.
@@ -93,7 +93,7 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
 - **Radius after compression.** The reference model used density ×4 per level, which puts every player back at the base radius at each level, so a 1.6M player looks like a new one. The default is ×2.5 (`compression.densityFactorPerLevel`): the radius still drops visibly at each collapse but grows slowly over the levels. Set it to 4 for the reference behavior.
 - **Light neutral objects.** Objects under 50 mass pull players but not other neutral objects; that pull is below about 2 units/s² and cost most of the CPU in dense clusters (`gravity.neutralSourceMinMassForNeutrals`, 0 = all pairs). Heavy neutral objects collide with other neutral objects so food does not pile up inside them.
 - **Own droplets.** For 6 s a boost droplet and the player that released it do not attract or absorb each other, so you cannot re-absorb your own trail. Shatter pieces do not attract their owner either: they fly out, then steer back by themselves, so other players have a fair chance to take them.
-- **Fire mode values.** All in `fire`: `enabled`, `igniteSpeed`, `heatUpTime` and `heatSpread` (how fast you heat up above the speed), `coolDownTime`, `burnTime`, `burnRate`, `burnImmuneTime`, and the embers (`emberMass`, `maxEmbersPerSecond`, `emberSpeed` + `emberRangeSpeed` × gravity range, `emberImmune`).
+- **Fire mode values.** All in `fire`: `enabled`, `igniteSpeed`, `heatUpTime` and `heatSpread` (how fast you heat up above the speed), `coolDownTime` (heat before the flame), `burnOutTime` (how long the flame burns on after you slow down), `burnTime`, `burnRate`, `burnImmuneTime`, and the embers (`emberMass`, `maxEmbersPerSecond`, `emberSpeed` + `emberRangeSpeed` × gravity range, `emberImmune`).
 - **Small players.** Objects of any size are food (`absorption.neutralRatio` 0) and wells are shallow for small mass ratios (`gravity.predatorPullMinShare`, `gravity.predatorPullFullRatio`; set the ratio to 0 for the old deep wells). `npm run balance` prints life times, how many players reach 400 mass, who kills the small ones and how safe the leader is, for the current rules and the rules before fire mode. In the last run (3 seeds × 5 min of bots), compared with the rules before: small players that died before 400 mass 142 → 117, players that reached 400 mass 54% → 63% (in 15 s instead of 20 s), leader/second mass 10× → 6×; the leader was set on fire 25 times in 15 minutes.
 - **Stone mode values.** Off for now (`stone.enabled` false); the code and tests stay, with the last tested values. All in `stone`: `itemCount`, `respawnDelay`, `duration`, `maxTime`, `speedMultiplier`, `criticalEnergy` (lower = breaks more), `minMassShare` (a lower limit of the stone's mass share, so a small stone still breaks a giant), `freePieces` and `freePieceImmune` (broken pieces are free food that does not return), `minHitSpeed`, `hitProtection`, and the food pieces of broken neutral objects.
 - **No shooting.** The earlier Mass Cutter and Magnet abilities were removed: the shatter rule gives small players their chance against big ones without a ranged attack.
@@ -176,7 +176,7 @@ This repository deploys itself: `.github/workflows/deploy.yml` runs the tests an
 2. Upload the contents of `dist/` to the host, or connect the repository with build command `npm run build` and output folder `dist`.
 3. Open the HTTPS address. Service workers only run on HTTPS (or `localhost`), so the offline mode and installation need HTTPS.
 
-On iPhone (Safari): open the HTTPS address, tap **Share → Add to Home Screen**, then start Massball from the home screen. It opens without browser bars, and it plays offline after the first visit. iOS does not lock the orientation for web apps, so the game shows a rotate message in portrait.
+On iPhone (Safari): open the HTTPS address, tap **Share → Add to Home Screen**, then start Massquishy from the home screen. It opens without browser bars, and it plays offline after the first visit. iOS does not lock the orientation for web apps, so the game shows a rotate message in portrait.
 
 For a quick test on a phone on the same Wi-Fi, `npm run dev` prints a LAN address. Over plain HTTP the game works, but the service worker and installation do not.
 

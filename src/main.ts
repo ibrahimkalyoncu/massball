@@ -30,7 +30,7 @@ async function main(): Promise<void> {
     await game.init();
   } catch (err) {
     console.error(err);
-    root.innerHTML = '<div class="fatal">Massball could not start: WebGL may be unavailable on this device.</div>';
+    root.innerHTML = '<div class="fatal">Massquishy could not start: WebGL may be unavailable on this device.</div>';
   }
   registerServiceWorker();
 }

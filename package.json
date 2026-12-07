@@ -1,8 +1,8 @@
 {
-  "name": "massball",
+  "name": "massquishy",
   "version": "0.1.0",
   "private": true,
-  "description": "Massball - a mobile-first 2D arena game built on gravitational physics, liquid bodies and mass compression.",
+  "description": "Massquishy - a mobile-first 2D arena game built on gravitational physics, liquid bodies and mass compression.",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

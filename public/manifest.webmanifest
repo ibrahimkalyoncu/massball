@@ -1,6 +1,6 @@
 {
-  "name": "Massball",
-  "short_name": "Massball",
+  "name": "Massquishy",
+  "short_name": "Massquishy",
   "description": "A 2D arena game built on gravity, liquid bodies and mass compression.",
   "start_url": "./",
   "scope": "./",

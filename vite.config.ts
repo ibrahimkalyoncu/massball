@@ -13,7 +13,7 @@ function serviceWorkerPlugin(): Plugin {
   let outDir = 'dist';
   let root = process.cwd();
   return {
-    name: 'massball-service-worker',
+    name: 'massquishy-service-worker',
     apply: 'build',
     configResolved(config) {
       root = config.root;

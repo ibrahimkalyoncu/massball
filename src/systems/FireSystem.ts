@@ -15,7 +15,9 @@ import { refreshPlayerDerived } from './CompressionSystem';
  *    for `burnTime` s and loses `burnRate` of its mass per second as embers
  *    that fly out of its gravity well. Anyone can eat the embers at once; the
  *    burning player can take them back only after `emberImmune` s.
- * The flame goes out `coolDownTime` s after the player is slower again.
+ * When the player slows down, the flame burns down and goes out after
+ * `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
+ * in `coolDownTime` s.
  */
 
 /** Heat and flame from the speed after integration. Runs before the contacts. */
@@ -29,7 +31,8 @@ export function updateHeat(world: World, dt: number): void {
     }
     const over = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
     if (over >= 0) p.heat = Math.min(1, p.heat + (Math.min(1, over / f.heatSpread) * dt) / f.heatUpTime);
-    else p.heat = Math.max(0, p.heat - dt / f.coolDownTime);
+    // A flame burns down slowly; heat that did not ignite yet goes fast.
+    else p.heat = Math.max(0, p.heat - dt / (p.blazing ? f.burnOutTime : f.coolDownTime));
     if (!p.blazing && p.heat >= 1) {
       p.blazing = true;
       world.events.push({ type: 'fire', playerId: p.id, x: p.x, y: p.y, on: true });

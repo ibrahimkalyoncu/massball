@@ -296,8 +296,13 @@ export interface GameConfig {
      */
     heatUpTime: number;
     heatSpread: number;
-    /** Seconds below igniteSpeed until the heat is gone and the flame goes out. */
+    /** Seconds below igniteSpeed until the heat is gone, while the player is not on fire yet. */
     coolDownTime: number;
+    /**
+     * Seconds a blazing player stays on fire after it slows down below
+     * igniteSpeed: the flame burns down from full heat. Speed fills it again.
+     */
+    burnOutTime: number;
     /** Seconds a touched player burns. */
     burnTime: number;
     /** Share of its mass a burning player loses per second, as embers. */
@@ -523,6 +528,7 @@ export function createConfig(): GameConfig {
       heatUpTime: 0.2,
       heatSpread: 100,
       coolDownTime: 0.6,
+      burnOutTime: 2.5,
       burnTime: 3.5,
       burnRate: 0.07,
       burnImmuneTime: 3,

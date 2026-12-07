@@ -11,6 +11,7 @@ export interface DeathInfo {
   timeAlive: number;
 }
 
+// The storage key keeps the old name (Massball): saved names stay after the rename.
 const NAME_KEY = 'massball.name';
 
 /** The title: each letter is a small slime with its own color and bounce. */
@@ -51,7 +52,7 @@ export class Screens {
       : '';
     this.start.innerHTML = `
       <div class="panel">
-        <h1 class="title" aria-label="Massball">${title('MASSBALL')}</h1>
+        <h1 class="title" aria-label="Massquishy">${title('MASSQUISHY')}</h1>
         <p class="tagline">Gravity is your weapon. Grow, compress, collapse.</p>
         <form class="play-form">
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />

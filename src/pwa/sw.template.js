@@ -1,5 +1,7 @@
-/* Massball service worker. The build (vite.config.ts) fills in the version and the file list. */
-const CACHE = 'massball-__CACHE_VERSION__';
+/* Massquishy service worker. The build (vite.config.ts) fills in the version and the file list. */
+const CACHE = 'massquishy-__CACHE_VERSION__';
+// Caches of this game: the current name and the old name (Massball), which the activate step also removes.
+const PREFIXES = ['massquishy-', 'massball-'];
 const PRECACHE = __PRECACHE_URLS__;
 const SHELL = new URL('./', self.location.href).href;
 
@@ -16,7 +18,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('massball-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && PREFIXES.some((p) => k.startsWith(p))).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
