@@ -168,7 +168,9 @@ Measured with `npm run bench` (Node 26 on the development PC, simulation only, n
 
 These numbers are from the version before the shatter rule. On the same PC under the same load, the stress scene of the shatter version ran at 26.7 ms per tick against 26.3 ms for the earlier version, so the rule costs about 1–2%. The absolute numbers depend a lot on the load of the PC (that comparison ran with a busy virus scanner).
 
-The budget at 30 Hz is 33 ms. In a desktop browser the default arena renders at 120 fps with about 2–4 ms per frame (development server). A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
+The budget at 30 Hz is 33 ms. In a desktop browser the default arena renders with about 2–4 ms per frame (development server). A phone is slower: measure on the device with `?debug` and the stress options above. The phone numbers are not measured yet.
+
+To keep phones cool, the game draws at most 60 frames per second while playing (a 120 Hz screen would draw twice as many) and 30 behind the start and death screens (`GameLoop.maxFps`), and a touch device draws at 2x its CSS pixels at most (`?dpr=` overrides it).
 
 What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, gravity found per source range, light sources gathered per player, ParticleContainers for the neutral objects and the floor specks with view culling, one Graphics object for all bodies, rings and effects, body outlines as plain polygons (not adaptive curves), fewer details for small bodies, reused buffers. With the goo look, a desktop browser still renders the default arena at 120 fps (about 2–6 ms per frame on the development server).
 

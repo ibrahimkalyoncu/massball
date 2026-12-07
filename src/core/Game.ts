@@ -199,7 +199,8 @@ export class Game {
   }
 
   async init(): Promise<void> {
-    const dpr = this.options.dpr ?? Math.min(window.devicePixelRatio || 1, 3);
+    // Phones draw at 2x at most: their 3x screens cost 2.25 times the pixels for little visible gain, and heat.
+    const dpr = this.options.dpr ?? Math.min(window.devicePixelRatio || 1, this.touch ? 2 : 3);
     await this.renderer.init(this.stage, dpr);
     populateArena(this.world);
     this.bots.spawnBots(this.cfg.bots.count);
@@ -250,6 +251,8 @@ export class Game {
 
   private setState(state: State): void {
     this.state = state;
+    // 60 fps while playing; behind the start and death screens 30 fps is enough.
+    this.loop.maxFps = state === 'playing' || state === 'tutorial' ? 60 : 30;
     this.root.dataset.state = state;
     this.hud.setVisible(state === 'playing' || state === 'tutorial');
   }
