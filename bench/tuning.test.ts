@@ -19,6 +19,7 @@ import { shatterFraction } from '../src/systems/ShatterSystem';
  * Prints the numbers that decide how the game feels:
  *  - for a predator and a prey, the pull at points between contact and the
  *    edge of the range, compared with the prey's thrust and boost thrust,
+ *  - how fast a boosting prey gets away, next to the predator's own speed,
  *  - how much a player breaks when it absorbs another one.
  * Run: npm run tune
  */
@@ -71,6 +72,24 @@ test('gravity and shatter tuning table', () => {
       }
     }
     rows.push(`${src} | ${tgt} | ${range.toFixed(0)} | ${contact.toFixed(0)} | ${at(0)} | ${at(0.25)} | ${at(0.5)} | ${at(0.75)} | ${free.toFixed(0)} (${Math.round(((free - contact) / (range - contact)) * 100)}%)`);
+  }
+
+  rows.push('');
+  rows.push('BOOST ESCAPE: terminal speed (u/s) of a boosting prey straight away from the predator, from contact to the range edge');
+  rows.push('src mass | tgt mass | 0% | 25% | 50% | 75% | predator speed | predator boost');
+  for (const [src, tgt] of pairs) {
+    const ls = getCompressionLevel(src, cfg);
+    const range = gravityRange(src, ls, cfg);
+    const contact = playerRadius(src, ls, cfg) + playerRadius(tgt, getCompressionLevel(tgt, cfg), cfg);
+    const { boost } = thrustOf(tgt);
+    const boostSpeed = playerMaxSpeed(tgt, cfg) * cfg.boost.speedMultiplier;
+    // The terminal speed is linear in the net acceleration (MassModel.thrustForTerminalSpeed).
+    const at = (f: number): string => {
+      const net = boost - pull(src, tgt, contact + (range - contact) * f) * g.boostGravityScale;
+      return `${Math.round((boostSpeed * net) / boost)}`;
+    };
+    const own = playerMaxSpeed(src, cfg);
+    rows.push(`${src} | ${tgt} | ${at(0)} | ${at(0.25)} | ${at(0.5)} | ${at(0.75)} | ${Math.round(own)} | ${Math.round(own * cfg.boost.speedMultiplier)}`);
   }
 
   rows.push('');

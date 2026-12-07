@@ -47,7 +47,9 @@ export function prepareGravity(world: World): void {
  *    distance, so a player far out escapes even without boost;
  *  - bodies that cannot absorb the target pull it together with at most a
  *    fraction of its normal thrust;
- *  - the sum never exceeds a fraction of the boost thrust.
+ *  - the sum never exceeds a fraction of the boost thrust;
+ *  - a boosting player feels only `boostGravityScale` of it, so boost always
+ *    gets out of a well (a blazing player feels none at all).
  *
  * Forces only accumulate here. Nothing moves until the integrator runs, so the
  * result does not depend on the order of the entities.
@@ -103,6 +105,11 @@ export function accumulateGravity(world: World): void {
       p.gfx += p.nfx * k;
       p.gfy += p.nfy * k;
       limitGravity(e, Math.min(g.maxPlayerAccel, g.boostEscapeFraction * p.boostThrustAccel));
+      // Boost breaks free (the boost state of the last tick: BoostSystem runs after gravity).
+      if (p.boosting) {
+        p.gx *= g.boostGravityScale;
+        p.gy *= g.boostGravityScale;
+      }
     } else {
       limitGravity(e, g.maxNeutralAccel);
     }

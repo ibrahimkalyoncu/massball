@@ -24,6 +24,10 @@ const VARIANTS: Variant[] = [
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
   { label: 'no-levels', edit: (c) => (c.compression.enabled = false) },
   { label: 'deep-wells', edit: (c) => (c.gravity.predatorPullFullRatio = 0) },
+  // Boost gets no help against gravity (the rule before boostGravityScale).
+  { label: 'boost-held', edit: (c) => (c.gravity.boostGravityScale = 1) },
+  { label: 'boost-0.3', edit: (c) => (c.gravity.boostGravityScale = 0.3) },
+  { label: 'boost-0.6', edit: (c) => (c.gravity.boostGravityScale = 0.6) },
   {
     // The rules before fire mode: objects need the absorption ratio, no fire, deep wells.
     label: 'before-fire',

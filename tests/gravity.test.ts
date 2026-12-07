@@ -139,6 +139,47 @@ describe('gravity', () => {
     expect(pull).toBeLessThanOrEqual(world.config.gravity.predatorPullAtContact * small.boostThrustAccel + 1e-6);
   });
 
+  it('lets a boosting player feel only a share of the pull', () => {
+    const pullOn = (boosting: boolean): number => {
+      const world = testWorld();
+      const giant = world.createPlayer('giant', true, 200_000, CENTER, CENTER);
+      const small = world.createPlayer('small', true, 400, CENTER + giant.radius + 30, CENTER);
+      small.boosting = boosting;
+      computeGravity(world);
+      return Math.hypot(small.gx, small.gy);
+    };
+    const g = testWorld().config.gravity;
+    expect(pullOn(true)).toBeCloseTo(pullOn(false) * g.boostGravityScale, 6);
+  });
+
+  it('lets boost break free from a giant at once, without fire', () => {
+    /** Distance from the giant after the player boosts straight away from it. */
+    const escape = (scale: number, seconds: number): number => {
+      const world = testWorld((cfg) => {
+        cfg.fire.enabled = false;
+        cfg.gravity.boostGravityScale = scale;
+      });
+      const giant = world.createPlayer('giant', true, 50_000, CENTER, CENTER);
+      const small = world.createPlayer('small', true, 1000, CENTER + giant.radius + 40, CENTER);
+      small.spawnProtection = 0;
+      const range = gravityRange(giant.mass, giant.compressionLevel, world.config);
+      for (let i = 0; i < seconds * world.config.simulation.tickRate && small.alive; i++) {
+        small.command.moveX = 1;
+        small.command.moveY = 0;
+        small.command.boost = true;
+        world.step();
+      }
+      // Share of the giant's range the player put behind it.
+      return small.alive ? Math.hypot(small.x - giant.x, small.y - giant.y) / range : 0;
+    };
+    const scale = testWorld().config.gravity.boostGravityScale;
+    // With the boost help the player is a third of the way out in 1.5 s and leaves the range in 3.5 s.
+    expect(escape(scale, 1.5)).toBeGreaterThan(0.3);
+    expect(escape(scale, 3.5)).toBeGreaterThan(1);
+    // Without it the giant drags the boosting player in and absorbs it (the reason for the rule).
+    expect(escape(1, 1.5)).toBe(0);
+  });
+
   it('makes a predator pull weaker with every unit of distance, so far out you escape without boost', () => {
     const pullAt = (fraction: number): { pull: number; thrust: number } => {
       const world = testWorld();

@@ -82,6 +82,14 @@ export interface GameConfig {
      */
     boostEscapeFraction: number;
     /**
+     * While a player boosts, all gravity on it is multiplied by this value, so
+     * boost pulls it out of a well at once: even at contact with a giant it
+     * moves away at about 55% of its boost speed, faster than the giant
+     * moves. Fire mode (no gravity at all) stays the stronger escape.
+     * 1 = boost gets no help (the old rule: twice as many deaths in a bot match).
+     */
+    boostGravityScale: number;
+    /**
      * Pull of one predator (a player that can absorb the target), as a fraction
      * of the target's boost thrust, when the two bodies touch.
      */
@@ -465,6 +473,7 @@ export function createConfig(): GameConfig {
       neutralSourceMinMassForNeutrals: 50,
       maxPlayerAccel: 6700,
       boostEscapeFraction: 0.9,
+      boostGravityScale: 0.5,
       predatorPullAtContact: 0.9,
       predatorPullExponent: 0.75,
       predatorPullMinShare: 0.4,
