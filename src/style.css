@@ -1019,3 +1019,8 @@ body {
     font-size: 12px;
   }
 }
+
+/* Compression levels off (?levels=0): no level chip or progress bar. */
+#hud.no-levels .hud-level {
+  display: none;
+}

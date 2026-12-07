@@ -113,6 +113,11 @@ export class TutorialScript {
     return TUTORIAL_STEPS[Math.min(this.stepIndex, TUTORIAL_STEPS.length - 1)];
   }
 
+  /** Number of lessons: without compression levels the compress lesson (the last) is left out. */
+  get stepCount(): number {
+    return this.world.config.compression.enabled ? TUTORIAL_STEPS.length : TUTORIAL_STEPS.length - 1;
+  }
+
   get local(): Player | undefined {
     return this.world.getPlayer(this.localId);
   }
@@ -257,7 +262,7 @@ export class TutorialScript {
       this.leavingId = this.giantId;
       this.giantId = -1;
     }
-    if (this.stepIndex >= TUTORIAL_STEPS.length - 1) {
+    if (this.stepIndex >= this.stepCount - 1) {
       this.finish();
       return;
     }

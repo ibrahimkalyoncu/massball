@@ -4,19 +4,42 @@ import { playerMaxSpeed } from '../src/physics/MassModel';
 import { CENTER, testWorld } from './helpers';
 
 describe('boost', () => {
-  it('burns 5% of the mass per second and keeps the total mass', () => {
+  it('burns 5% of the mass per second at the start, more the longer it runs, and keeps the total mass', () => {
     const world = testWorld();
+    const b = world.config.boost;
     const p = world.createPlayer('p', true, 1000, CENTER, CENTER);
     p.command.moveX = 1;
     p.command.boost = true;
     const total = world.totalMass();
     const ticks = world.config.simulation.tickRate; // one second
     for (let i = 0; i < ticks; i++) world.step();
-    const expected = 1000 * Math.pow(1 - 0.05 / ticks, ticks);
+    // The share rises from massConsumptionPerSecond toward maxConsumptionPerSecond.
+    let expected = 1000;
+    for (let i = 1; i <= ticks; i++) {
+      const strain = Math.min(1, (i * world.dt) / b.strainTime);
+      expected *= 1 - (b.massConsumptionPerSecond + (b.maxConsumptionPerSecond - b.massConsumptionPerSecond) * strain) * world.dt;
+    }
     expect(p.mass).toBeCloseTo(expected, 3);
     expect(world.totalMass()).toBeCloseTo(total, 6);
     const droplets = world.entities.filter((e) => e.kind === Kind.Neutral);
     expect(droplets.length).toBeGreaterThan(5);
+  });
+
+  it('costs the full share after a long boost; the strain goes back down without boost', () => {
+    const world = testWorld();
+    const b = world.config.boost;
+    const p = world.createPlayer('p', true, 3000, CENTER, CENTER);
+    p.command.moveX = 1;
+    p.command.boost = true;
+    for (let i = 0; i < Math.round((b.strainTime + 0.5) / world.dt); i++) world.step();
+    expect(p.boostStrain).toBe(1);
+    const before = p.mass;
+    for (let i = 0; i < Math.round(1 / world.dt); i++) world.step();
+    expect(1 - p.mass / before).toBeCloseTo(1 - Math.pow(1 - b.maxConsumptionPerSecond * world.dt, Math.round(1 / world.dt)), 4);
+
+    p.command.boost = false;
+    for (let i = 0; i < Math.round((b.recoverTime + 0.1) / world.dt); i++) world.step();
+    expect(p.boostStrain).toBe(0);
   });
 
   it('stops by itself at the minimum mass', () => {

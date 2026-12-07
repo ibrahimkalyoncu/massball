@@ -81,6 +81,7 @@ export class Hud {
   update(world: World, local: Player | null, dt: number): void {
     if (local) {
       const cfg = this.cfg;
+      this.root.classList.toggle('no-levels', !cfg.compression.enabled);
       const level = local.compressionLevel;
       const lc = levelColor(level, world.time);
       const color = toCss(lc);

@@ -1,12 +1,18 @@
+import type { KillCause } from '../core/Events';
 import { SLIME_COLORS } from '../core/GameConfig';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
 
 export interface DeathInfo {
   killerName: string;
+  /** How the player died: the death screen says "Absorbed by" or "Crashed by". */
+  cause: KillCause;
   killerColor: number;
   maxMass: number;
   maxLevel: number;
+  /** False with compression levels off: the screen shows no level. */
+  levels: boolean;
+  /** Players absorbed or crashed. */
   kills: number;
   timeAlive: number;
 }
@@ -46,7 +52,7 @@ export class Screens {
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
       '<p class="help">Every player you absorb shatters you for 3 s, and others can steal your pieces. ' +
-      'Boost to top speed and you catch fire: nobody can absorb you, and you burn bigger players you hit.</p>';
+      'Boost to top speed and you catch fire: nothing pulls or absorbs you, you break lighter players and burn bigger ones. A long boost costs more mass.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
       : '';
@@ -115,12 +121,12 @@ export class Screens {
   showDeath(info: DeathInfo): void {
     this.death.innerHTML = `
       <div class="panel">
-        <p class="absorbed">Absorbed by</p>
+        <p class="absorbed">${info.cause === 'crashed' ? 'Crashed by' : 'Absorbed by'}</p>
         <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>
         <dl class="stats">
           <div><dt>Max mass</dt><dd>${formatMass(info.maxMass)}</dd></div>
-          <div><dt>Level</dt><dd>L${info.maxLevel}</dd></div>
-          <div><dt>Absorbed</dt><dd>${info.kills}</dd></div>
+          ${info.levels ? `<div><dt>Level</dt><dd>L${info.maxLevel}</dd></div>` : ''}
+          <div><dt>Kills</dt><dd>${info.kills}</dd></div>
           <div><dt>Time</dt><dd>${formatTime(info.timeAlive)}</dd></div>
         </dl>
         <button class="play again" type="button">Play again</button>

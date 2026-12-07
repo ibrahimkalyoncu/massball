@@ -9,6 +9,7 @@ import { Kind } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
+import { playerRadius } from '../physics/MassModel';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
@@ -343,6 +344,28 @@ export class Renderer {
             v.jelly.flash = Math.max(v.jelly.flash, 0.6);
           }
           if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(7);
+          break;
+        }
+        case 'crash': {
+          // A fireball hit: pieces in the color of the hit player fly away
+          // from the fireball; tiny pieces burn away in sparks.
+          const target = world.getPlayer(e.targetId);
+          const r = target ? target.radius : playerRadius(e.mass, 0, world.config);
+          const base = Math.atan2(e.ny, e.nx);
+          const spread = e.killed ? Math.PI : 1.3;
+          const count = e.killed ? 34 : 12 + Math.min(16, Math.round(e.mass / 25));
+          for (let i = 0; i < count; i++) {
+            const a = base + (Math.random() * 2 - 1) * spread;
+            const speed = (260 + r * 4) * (0.5 + Math.random() * 0.7);
+            const color = e.dust > 0 && i % 2 === 0 ? FLAME_MID : e.color;
+            this.effects.spark(e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 3 + Math.random() * 4, color, 0.45 + Math.random() * 0.4);
+          }
+          if (e.dust > 0) this.effects.burst(e.x, e.y, 14, 140 + r * 2, 4, SMOKE_COLOR, 0.8);
+          if (e.killed) {
+            this.effects.ring(e.x, e.y, r * 0.6, r * 2.6, 0.45, e.color, 6, 0.95);
+            this.effects.ring(e.x, e.y, r * 0.3, r * 1.4, 0.3, 0xffffff, 3, 0.8);
+          }
+          if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(e.killed ? 10 : 5);
           break;
         }
         case 'spawn': {
@@ -918,7 +941,7 @@ export class Renderer {
       const x = p.prevX + (p.x - p.prevX) * alpha;
       const y = p.prevY + (p.y - p.prevY) * alpha;
 
-      if (screenR >= 9) {
+      if (screenR >= 9 && this.cfg.compression.enabled) {
         // Level badge: a numbered gem on the top right of the body.
         const d = v.jelly.edge(BADGE_ANGLE) * R * 0.88;
         const bx = cam.worldToScreenX(x + Math.cos(BADGE_ANGLE) * d);

@@ -110,6 +110,14 @@ export interface GameConfig {
     nonPredatorPullFactor: number;
   };
   compression: {
+    /**
+     * False: no levels. The player grows as it eats: radius = base *
+     * (mass / initial)^smoothRadiusExponent, and the gravity range and
+     * strength grow with the mass as if the level were a fraction
+     * (log of mass / initial to base `ratio`). URL option ?levels=0.
+     */
+    enabled: boolean;
+    smoothRadiusExponent: number;
     /** Mass ratio between compression thresholds. */
     ratio: number;
     /**
@@ -142,8 +150,17 @@ export interface GameConfig {
     speedMultiplier: number;
     /** Extra responsiveness while boosting. */
     dragMultiplier: number;
-    /** Fraction of own mass consumed per second. */
+    /** Fraction of own mass consumed per second when the boost starts. */
     massConsumptionPerSecond: number;
+    /**
+     * A long boost costs more: the share rises to maxConsumptionPerSecond
+     * after strainTime s of boost, and goes back down in recoverTime s
+     * without boost. Short boosts stay cheap; a long one costs more than the
+     * food that the player collects on the way.
+     */
+    maxConsumptionPerSecond: number;
+    strainTime: number;
+    recoverTime: number;
     /** Boost needs at least this much mass above the minimum to start. */
     minMassToStart: number;
     /** Consumed mass is released as droplets of at least this mass. */
@@ -324,6 +341,27 @@ export interface GameConfig {
      */
     emberImmune: number;
     emberColor: number;
+    /** A blazing player flies straight: no gravity pulls it. */
+    ignoreGravity: boolean;
+    /**
+     * When a blazing player hits a player that it cannot absorb, this share
+     * of the target breaks off at once (then the target burns).
+     */
+    crashShare: number;
+    /**
+     * Mass of one crash piece, and the fewest and most pieces of one crash. A
+     * lighter player that a blazing player hits breaks into pieces (it dies).
+     */
+    crashPieceMass: number;
+    crashMinPieces: number;
+    crashMaxPieces: number;
+    /** Scatter speed of the crash pieces (plus a share of the impact speed). */
+    crashPieceSpeed: number;
+    /**
+     * Pieces and embers lighter than this burn away in sparks: their mass goes
+     * back to the arena (SpawnSystem), not to food on the spot.
+     */
+    dustMass: number;
   };
   spawn: {
     protectionTime: number;
@@ -435,6 +473,8 @@ export function createConfig(): GameConfig {
       nonPredatorPullFactor: 0.55,
     },
     compression: {
+      enabled: true,
+      smoothRadiusExponent: 0.3,
       ratio: 4,
       densityFactorPerLevel: 2.5,
       gravityFactorPerLevel: 1.25,
@@ -454,6 +494,9 @@ export function createConfig(): GameConfig {
       speedMultiplier: 1.6,
       dragMultiplier: 1.15,
       massConsumptionPerSecond: 0.05,
+      maxConsumptionPerSecond: 0.2,
+      strainTime: 3,
+      recoverTime: 2,
       minMassToStart: 1,
       minDropletMass: 1.5,
       dropletEjectSpeed: 240,
@@ -533,11 +576,18 @@ export function createConfig(): GameConfig {
       burnRate: 0.07,
       burnImmuneTime: 3,
       emberMass: 4,
-      maxEmbersPerSecond: 14,
+      maxEmbersPerSecond: 5,
       emberSpeed: 300,
       emberRangeSpeed: 0.55,
       emberImmune: 15,
       emberColor: 0xff8a3d,
+      ignoreGravity: true,
+      crashShare: 0.12,
+      crashPieceMass: 30,
+      crashMinPieces: 8,
+      crashMaxPieces: 16,
+      crashPieceSpeed: 650,
+      dustMass: 20,
     },
     spawn: {
       protectionTime: 3,

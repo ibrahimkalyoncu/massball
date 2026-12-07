@@ -15,6 +15,11 @@ export function updateCompression(world: World): void {
   const cfg = world.config;
   for (const p of world.players) {
     if (!p.alive) continue;
+    // Levels off: the player only grows (MassModel.playerRadius).
+    if (!cfg.compression.enabled) {
+      refreshPlayerDerived(world, p);
+      continue;
+    }
     let level = p.compressionLevel;
     while (p.mass >= thresholdForLevel(level + 1, cfg)) {
       level++;

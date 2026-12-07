@@ -218,6 +218,18 @@ describe('tutorial', () => {
     expect(playerNamed(s, 'Giant')).toBeDefined();
   });
 
+  it('leaves out the compress lesson when the levels are off', () => {
+    const cfg = createConfig();
+    cfg.compression.enabled = false;
+    const s = new TutorialScript(tutorialConfig(cfg));
+    expect(s.stepCount).toBe(6);
+    while (s.step !== 'push') {
+      (s as unknown as { next(): void }).next();
+    }
+    (s as unknown as { next(): void }).next();
+    expect(s.phase).toBe('finished');
+  });
+
   it('gives the player time to read before Big chases', () => {
     const s = newScript();
     while (s.step !== 'escape') {

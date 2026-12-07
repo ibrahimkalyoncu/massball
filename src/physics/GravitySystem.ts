@@ -1,7 +1,7 @@
 import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
 import type { Player } from '../entities/Player';
-import { gravityMultiplier, gravityRange, predatorPullLimit, predatorPullRatioShare } from './MassModel';
+import { gravityLevel, gravityMultiplier, gravityRange, predatorPullLimit, predatorPullRatioShare } from './MassModel';
 
 const neighbors: number[] = [];
 
@@ -24,7 +24,7 @@ export function prepareGravity(world: World): void {
     if (e.kind === Kind.Player) {
       const p = e as Player;
       e.gravityRange = gravityRange(e.mass, p.compressionLevel, cfg);
-      e.gravityMultiplier = gravityMultiplier(p.compressionLevel, cfg);
+      e.gravityMultiplier = gravityMultiplier(gravityLevel(e.mass, p.compressionLevel, cfg), cfg);
     } else {
       e.gravityRange = gravityRange(e.mass, 0, cfg);
       e.gravityMultiplier = 1;
@@ -114,6 +114,8 @@ function addPull(s: Entity, t: Entity, world: World): void {
   // A fresh droplet and the player that released it ignore each other.
   if (t.ownerId === s.id && t.ownerImmune > 0) return;
   if (s.ownerId === t.id && s.ownerImmune > 0) return;
+  // A blazing player flies straight (fire mode).
+  if (t.kind === Kind.Player && (t as Player).blazing && world.config.fire.ignoreGravity) return;
   const dx = s.x - t.x;
   const dy = s.y - t.y;
   const d2 = dx * dx + dy * dy;

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { GameConfig } from '../src/core/GameConfig';
 import {
   getCompressionLevel,
+  gravityLevel,
   gravityMultiplier,
+  gravityRange,
   playerRadius,
   thresholdForLevel,
 } from '../src/physics/MassModel';
@@ -77,5 +80,41 @@ describe('mass compression', () => {
     p.mass = 260;
     world.step();
     expect(p.compressionLevel).toBe(0);
+  });
+});
+
+describe('compression levels off (?levels=0)', () => {
+  const off = (c: GameConfig): void => {
+    c.compression.enabled = false;
+  };
+
+  it('grows the radius and the gravity smoothly with the mass, with no level and no compress event', () => {
+    const world = testWorld(off);
+    const cfg = world.config;
+    const p = world.createPlayer('p', true, 100, CENTER, CENTER);
+    let radius = p.radius;
+    let range = gravityRange(p.mass, p.compressionLevel, cfg);
+    for (const mass of [300, 399, 401, 1700, 7000, 30000]) {
+      p.mass = mass;
+      world.step();
+      expect(p.compressionLevel).toBe(0);
+      expect(p.radius).toBeGreaterThan(radius);
+      const r = gravityRange(p.mass, p.compressionLevel, cfg);
+      expect(r).toBeGreaterThan(range);
+      radius = p.radius;
+      range = r;
+    }
+    expect(world.drainEvents().some((e) => e.type === 'compress')).toBe(false);
+    expect(p.radius).toBeCloseTo(cfg.body.playerBaseRadius * Math.pow(300, cfg.compression.smoothRadiusExponent), 6);
+  });
+
+  it('gives the same gravity as the levels at each threshold', () => {
+    const on = testConfig();
+    const offCfg = testConfig(off);
+    for (let level = 0; level <= 4; level++) {
+      const mass = thresholdForLevel(level, on);
+      expect(gravityRange(mass, 0, offCfg)).toBeCloseTo(gravityRange(mass, level, on), 6);
+      expect(gravityLevel(mass, 0, offCfg)).toBeCloseTo(level, 9);
+    }
   });
 });

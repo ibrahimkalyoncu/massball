@@ -1,5 +1,8 @@
 import type { Kind } from '../entities/Entity';
 
+/** How a player died: absorbed by a heavier player, or crashed by a blazing one (fire mode). */
+export type KillCause = 'absorbed' | 'crashed';
+
 /**
  * Things that happened in a simulation tick. The renderer and the HUD read
  * them for effects; a future server would send them to clients.
@@ -17,7 +20,12 @@ export type GameEvent =
       preyRadius: number;
       preyColor: number;
     }
-  | { type: 'playerKilled'; victimId: number; victimName: string; killerId: number; killerName: string }
+  /**
+   * A blazing player hit player `targetId`: `mass` broke off at (x, y) toward
+   * (nx, ny). `dust` of it burned away. `killed`: the whole target broke.
+   */
+  | { type: 'crash'; playerId: number; targetId: number; x: number; y: number; nx: number; ny: number; mass: number; dust: number; killed: boolean; color: number }
+  | { type: 'playerKilled'; victimId: number; victimName: string; killerId: number; killerName: string; cause: KillCause }
   | { type: 'compress'; playerId: number; level: number; x: number; y: number; radius: number }
   | { type: 'decompress'; playerId: number; level: number }
   | {

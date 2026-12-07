@@ -27,6 +27,8 @@ export class Player extends Entity {
   boosting = false;
   /** Consumed boost mass that is not yet released as a droplet. */
   boostDebt = 0;
+  /** 0..1: how long the boost has run (BoostSystem). A long boost costs more. */
+  boostStrain = 0;
 
   repulseCooldown = 0;
 

@@ -13,8 +13,9 @@ export function thresholdForLevel(level: number, cfg: GameConfig): number {
   return cfg.mass.initial * Math.pow(cfg.compression.ratio, level);
 }
 
-/** Compression level for a mass, without hysteresis (no upper limit). */
+/** Compression level for a mass, without hysteresis (no upper limit). Always 0 with levels off. */
 export function getCompressionLevel(mass: number, cfg: GameConfig): number {
+  if (!cfg.compression.enabled) return 0;
   let level = 0;
   while (mass >= thresholdForLevel(level + 1, cfg)) level++;
   return level;
@@ -27,8 +28,20 @@ export function compressionProgress(mass: number, level: number, cfg: GameConfig
   return t < 0 ? 0 : t > 1 ? 1 : t;
 }
 
+/**
+ * The level that sets the gravity: the compression level, or with levels off
+ * a smooth fraction that grows with the mass.
+ */
+export function gravityLevel(mass: number, level: number, cfg: GameConfig): number {
+  if (cfg.compression.enabled) return level;
+  return Math.max(0, Math.log(Math.max(mass, 1e-9) / cfg.mass.initial) / Math.log(cfg.compression.ratio));
+}
+
 /** Player radius. Compression raises density, so the radius drops at each new level. */
 export function playerRadius(mass: number, level: number, cfg: GameConfig): number {
+  if (!cfg.compression.enabled) {
+    return cfg.body.playerBaseRadius * Math.pow(mass / cfg.mass.initial, cfg.compression.smoothRadiusExponent);
+  }
   const density = Math.pow(cfg.compression.densityFactorPerLevel, level);
   return cfg.body.playerBaseRadius * Math.sqrt(mass / (cfg.mass.initial * density));
 }
@@ -43,7 +56,7 @@ export function gravityRange(mass: number, level: number, cfg: GameConfig): numb
   return (
     g.baseRange *
     Math.pow(mass / g.rangeReferenceMass, g.rangeMassExponent) *
-    Math.pow(g.rangeCompressionFactor, level)
+    Math.pow(g.rangeCompressionFactor, gravityLevel(mass, level, cfg))
   );
 }
 

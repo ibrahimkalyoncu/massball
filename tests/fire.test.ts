@@ -93,16 +93,25 @@ describe('fire mode', () => {
     expect(big.alive).toBe(true);
   });
 
-  it('sets a player it cannot absorb on fire; the burning player loses mass as embers and the total mass stays', () => {
+  it('hits a player it cannot absorb: a share breaks off at once, then it burns; the total mass stays', () => {
     const world = testWorld();
+    const f = world.config.fire;
     const target = world.createPlayer('target', true, 2000, CENTER, CENTER);
     const p = blazing(world, 300, 0, CENTER);
     p.setPosition(CENTER - target.radius - p.radius + 1, CENTER);
     const total = world.totalMass();
     world.step();
-    const burn = world.drainEvents().find((e) => e.type === 'burn');
+    const events = world.drainEvents();
+    const burn = events.find((e) => e.type === 'burn');
     expect(burn && burn.type === 'burn' && burn.playerId === p.id && burn.targetId === target.id).toBe(true);
     expect(target.burning).toBe(true);
+    const crash = events.find((e) => e.type === 'crash');
+    expect(crash && crash.type === 'crash' && !crash.killed && crash.dust === 0).toBe(true);
+    // The crash share broke off as pieces in the target's color (plus the first tick of the burn).
+    expect(target.mass).toBeLessThan(2000 * (1 - f.crashShare) + 1e-6);
+    expect(target.mass).toBeGreaterThan(2000 * (1 - f.crashShare) * 0.99);
+    const pieces = world.entities.filter((e) => isNeutral(e) && e.ownerId === target.id && e.color === target.color);
+    expect(pieces.length).toBe(Math.round((2000 * f.crashShare) / f.crashPieceMass));
     // The attacker leaves (cold, it would be food for the target).
     p.setPosition(CENTER - 3000, CENTER);
     p.vx = 0;
@@ -116,10 +125,34 @@ describe('fire mode', () => {
     const expected = start * (1 - Math.exp(-world.config.fire.burnRate * world.config.fire.burnTime));
     expect(lost).toBeGreaterThan(expected * 0.85);
     expect(lost).toBeLessThan(expected * 1.15);
-    const embers = world.entities.filter((e) => isNeutral(e) && e.ownerId === target.id);
+    const embers = world.entities.filter((e) => isNeutral(e) && e.ownerId === target.id && e.color === f.emberColor);
     expect(embers.length).toBeGreaterThan(5);
-    for (const e of embers) expect(e.color).toBe(world.config.fire.emberColor);
+    for (const e of embers) expect(e.mass).toBeGreaterThanOrEqual(f.dustMass);
     expect(world.totalMass()).toBeCloseTo(total, 6);
+  });
+
+  it('a small burning player releases no embers: they burn away and the mass goes back to the arena', () => {
+    const world = testWorld();
+    const target = world.createPlayer('target', true, 600, CENTER, CENTER);
+    const total = world.totalMass();
+    target.burnTimer = 2;
+    for (let i = 0; i < Math.round(1 / world.dt); i++) world.step();
+    expect(target.mass).toBeLessThan(600);
+    expect(world.entities.some((e) => isNeutral(e) && e.ownerId === target.id)).toBe(false);
+    expect(world.arenaMassPool).toBeGreaterThan(0);
+    expect(world.totalMass()).toBeCloseTo(total, 6);
+  });
+
+  it('is not pulled by gravity while it blazes', () => {
+    const world = testWorld();
+    world.createPlayer('giant', true, 5000, CENTER, CENTER);
+    const p = blazing(world, 200, CENTER + 600, CENTER);
+    const cold = world.createPlayer('cold', true, 200, CENTER, CENTER + 600);
+    p.vx = 0;
+    world.step();
+    expect(p.gx).toBe(0);
+    expect(p.gy).toBe(0);
+    expect(Math.hypot(cold.gx, cold.gy)).toBeGreaterThan(0);
   });
 
   it('the burning player cannot take its embers back at once, but others can eat them', () => {
@@ -154,13 +187,48 @@ describe('fire mode', () => {
     expect(world.drainEvents().some((e) => e.type === 'burn')).toBe(false);
   });
 
-  it('absorbs a lighter player instead of burning it', () => {
+  it('crashes a lighter player into pieces instead of absorbing it', () => {
     const world = testWorld();
-    blazing(world, 1000, CENTER, CENTER);
-    const prey = world.createPlayer('prey', true, 300, CENTER + 3, CENTER);
+    const f = world.config.fire;
+    const fire = blazing(world, 1000, CENTER, CENTER);
+    const prey = world.createPlayer('prey', true, 300, CENTER + fire.radius + 100, CENTER);
+    prey.setPosition(CENTER + fire.radius + prey.radius, CENTER);
+    const total = world.totalMass();
+    world.step();
+    const events = world.drainEvents();
+    expect(prey.alive).toBe(false);
+    // Nothing was absorbed: the mass is in the pieces.
+    expect(fire.mass).toBeCloseTo(1000, 6);
+    const kill = events.find((e) => e.type === 'playerKilled');
+    expect(kill && kill.type === 'playerKilled' && kill.cause === 'crashed' && kill.killerId === fire.id).toBe(true);
+    expect(events.some((e) => e.type === 'burn')).toBe(false);
+    const pieces = world.entities.filter((e) => isNeutral(e) && e.ownerId === prey.id);
+    expect(pieces.length).toBe(Math.max(f.crashMinPieces, Math.round(300 / f.crashPieceMass)));
+    expect(world.totalMass()).toBeCloseTo(total, 6);
+  });
+
+  it('a tiny crashed player burns away: no pieces stay, the mass goes back to the arena', () => {
+    const world = testWorld();
+    const fire = blazing(world, 400, CENTER, CENTER);
+    const prey = world.createPlayer('prey', true, 110, CENTER, CENTER);
+    prey.setPosition(CENTER + fire.radius + prey.radius, CENTER);
+    const total = world.totalMass();
     world.step();
     expect(prey.alive).toBe(false);
-    expect(world.drainEvents().some((e) => e.type === 'burn')).toBe(false);
+    const crash = world.drainEvents().find((e) => e.type === 'crash');
+    expect(crash && crash.type === 'crash' && crash.killed && crash.dust).toBeCloseTo(110, 6);
+    expect(world.entities.some((e) => isNeutral(e) && e.ownerId === prey.id)).toBe(false);
+    expect(world.totalMass()).toBeCloseTo(total, 6);
+  });
+
+  it('does not crash a player that pushed (repulse protection)', () => {
+    const world = testWorld();
+    const fire = blazing(world, 1000, CENTER, CENTER);
+    const prey = world.createPlayer('prey', true, 300, CENTER, CENTER);
+    prey.setPosition(CENTER + fire.radius + prey.radius, CENTER);
+    prey.repulseProtection = 1;
+    world.step();
+    expect(prey.alive).toBe(true);
   });
 
   it('does nothing when fire mode is off', () => {

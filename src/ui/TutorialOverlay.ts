@@ -44,10 +44,10 @@ const LESSONS: Record<TutorialStep, Lesson> = {
   fire: {
     title: 'Catch fire',
     task: [
-      'Hold Boost and fly straight at Giant. At top speed you catch fire: nobody can absorb you, and your hit burns Giant!',
-      'Hold Space and fly straight at Giant. At top speed you catch fire: nobody can absorb you, and your hit burns Giant!',
+      'Hold Boost and fly straight at Giant. At top speed you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
+      'Hold Space and fly straight at Giant. At top speed you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
     ],
-    success: 'It burns! A burning slime loses mass as embers, and anyone can eat them.',
+    success: 'It burns! Pieces break off, and it loses more mass while it burns. Hit a lighter slime on fire and it breaks apart.',
     button: 'btn-boost',
   },
   push: {
@@ -158,7 +158,7 @@ export class TutorialOverlay {
   private render(script: TutorialScript): void {
     const lesson = LESSONS[script.step];
     const index = script.stepIndex;
-    this.stepEl.textContent = `How to play · ${index + 1}/${TUTORIAL_STEPS.length}`;
+    this.stepEl.textContent = `How to play · ${index + 1}/${script.stepCount}`;
     this.titleEl.textContent = script.phase === 'success' ? `✓ ${lesson.title}` : lesson.title;
     let text = lesson.task[this.touch ? 0 : 1];
     if (script.phase === 'info' && lesson.info) text = lesson.info;
@@ -171,6 +171,7 @@ export class TutorialOverlay {
     this.card.classList.add('pop');
     const dots = this.dotsEl.children;
     for (let i = 0; i < dots.length; i++) {
+      (dots[i] as HTMLElement).style.display = i < script.stepCount ? '' : 'none';
       dots[i].className = i < index || (i === index && script.phase === 'success') ? 'done' : i === index ? 'current' : '';
     }
     this.setHint(script.phase === 'task' && lesson.button ? document.getElementById(lesson.button) : null);

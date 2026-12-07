@@ -72,9 +72,9 @@ export function updateAbsorption(world: World): void {
       if (d2 < reach * reach) pending.push({ absorber: a, prey: e });
     }
 
-    // Other players.
+    // Other players. A blazing player crashes them instead (FireSystem).
     for (let j = 0; j < players.length; j++) {
-      if (i === j) continue;
+      if (i === j || a.blazing) continue;
       const b = players[j];
       if (!canAbsorb(a, b, ratio)) continue;
       const dx = b.x - a.x;
@@ -132,7 +132,7 @@ export function updateAbsorption(world: World): void {
       impact.dirX += rvx * prey.mass;
       impact.dirY += rvy * prey.mass;
       if (speed > impact.speed) impact.speed = speed;
-      world.onPlayerAbsorbed(prey as Player, absorber);
+      world.onPlayerKilled(prey as Player, absorber, 'absorbed');
     }
   }
 

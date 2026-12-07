@@ -10,11 +10,16 @@ import { refreshPlayerDerived } from './CompressionSystem';
  * `heatUpTime` s (longer when it is only just faster) it catches fire (it blazes). The speed is absolute: light
  * players reach it with boost, heavy players are slower and reach it only
  * seldom (for example when a giant's gravity pulls them). While it blazes:
- *  - nobody can absorb it (Player.absorbProtected),
- *  - a touch sets a player that it cannot absorb on fire. That player burns
- *    for `burnTime` s and loses `burnRate` of its mass per second as embers
- *    that fly out of its gravity well. Anyone can eat the embers at once; the
- *    burning player can take them back only after `emberImmune` s.
+ *  - nobody can absorb it (Player.absorbProtected), and no gravity pulls it
+ *    (`ignoreGravity`): it flies straight,
+ *  - it crashes the players it hits instead of absorbing them. A lighter
+ *    player (one it could absorb) breaks into pieces and dies. A heavier one
+ *    loses `crashShare` of its mass as pieces at once, then it burns for
+ *    `burnTime` s and loses `burnRate` of its mass per second as embers that
+ *    fly out of its gravity well. Anyone can eat pieces and embers at once;
+ *    the hit player can take them back only after `emberImmune` s. Pieces
+ *    and embers lighter than `dustMass` burn away: their mass goes back to
+ *    the arena.
  * When the player slows down, the flame burns down and goes out after
  * `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
  * in `coolDownTime` s.
@@ -44,8 +49,9 @@ export function updateHeat(world: World, dt: number): void {
 }
 
 /**
- * A blazing player sets the players it touches on fire, if it cannot absorb
- * them (lighter ones are food: absorption takes them).
+ * A blazing player crashes the players it touches: a lighter one (that it
+ * could absorb) breaks into pieces and dies; a heavier one loses a share as
+ * pieces and burns. Runs before absorption, which skips blazing players.
  */
 export function applyFireContacts(world: World): void {
   if (!world.config.fire.enabled) return;
@@ -57,23 +63,80 @@ export function applyFireContacts(world: World): void {
     if (!s.blazing || !s.alive) continue;
     for (let j = 0; j < players.length; j++) {
       const t = players[j];
-      if (t === s || !t.alive || t.blazing || t.burnTimer > 0 || t.burnImmune > 0 || t.spawnProtection > 0) continue;
-      if (s.mass >= t.mass * ratio) continue;
+      if (t === s || !t.alive || t.blazing || t.spawnProtection > 0) continue;
+      const lighter = s.mass >= t.mass * ratio;
+      if (lighter ? t.absorbProtected : t.burnTimer > 0 || t.burnImmune > 0) continue;
       const dx = t.x - s.x;
       const dy = t.y - s.y;
       const reach = s.radius + t.radius + 2;
       const d2 = dx * dx + dy * dy;
       if (d2 >= reach * reach) continue;
-      ignite(world, s, t, dx, dy, Math.sqrt(d2));
+      const d = Math.sqrt(d2);
+      if (lighter) crashKill(world, s, t, dx, dy, d);
+      else ignite(world, s, t, dx, dy, d);
     }
   }
 }
 
-/** Sets player `t` on fire; `s` touched it (dx, dy from s to t, distance d). */
+/** Sets player `t` on fire and breaks a share off it; `s` touched it (dx, dy from s to t, distance d). */
 export function ignite(world: World, s: Player, t: Player, dx: number, dy: number, d: number): void {
-  t.burnTimer = world.config.fire.burnTime;
+  const f = world.config.fire;
+  t.burnTimer = f.burnTime;
   const k = d > 1e-6 ? s.radius / d : 0;
-  world.events.push({ type: 'burn', playerId: s.id, targetId: t.id, x: s.x + dx * k, y: s.y + dy * k });
+  const x = s.x + dx * k;
+  const y = s.y + dy * k;
+  world.events.push({ type: 'burn', playerId: s.id, targetId: t.id, x, y });
+  const broken = Math.min(t.mass * f.crashShare, t.mass - world.config.mass.min);
+  if (broken <= 0) return;
+  t.mass -= broken;
+  refreshPlayerDerived(world, t);
+  const nx = d > 1e-6 ? dx / d : 1;
+  const ny = d > 1e-6 ? dy / d : 0;
+  const dust = scatterPieces(world, s, t, broken, nx, ny, 1.4, 1);
+  world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x, y, nx, ny, mass: broken, dust, killed: false, color: t.color });
+}
+
+/** The whole lighter player `t` breaks into pieces: it dies. */
+function crashKill(world: World, s: Player, t: Player, dx: number, dy: number, d: number): void {
+  const f = world.config.fire;
+  const nx = d > 1e-6 ? dx / d : 1;
+  const ny = d > 1e-6 ? dy / d : 0;
+  const mass = t.mass;
+  const dust = scatterPieces(world, s, t, mass, nx, ny, 2.4, f.crashMinPieces);
+  world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x: t.x, y: t.y, nx, ny, mass, dust, killed: true, color: t.color });
+  world.removeEntity(t);
+  world.onPlayerKilled(t, s, 'crashed');
+}
+
+/**
+ * Breaks `mass` off player `t` as pieces that fly away from `s` (spread
+ * `spread` rad to each side of the hit direction). Pieces lighter than
+ * `fire.dustMass` burn away instead: their mass goes to the arena pool.
+ * Returns the burned (dust) mass.
+ */
+function scatterPieces(world: World, s: Player, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number): number {
+  const cfg = world.config;
+  const f = cfg.fire;
+  const pieces = Math.max(fewest, Math.min(f.crashMaxPieces, Math.round(mass / f.crashPieceMass)));
+  const each = mass / pieces;
+  if (each < f.dustMass) {
+    world.arenaMassPool += mass;
+    return mass;
+  }
+  const r = neutralRadius(each, cfg);
+  const rng = world.rng;
+  const base = Math.atan2(ny, nx);
+  const closing = Math.max(0, (s.vx - t.vx) * nx + (s.vy - t.vy) * ny);
+  const flight = f.crashPieceSpeed + closing * 0.3;
+  for (let i = 0; i < pieces; i++) {
+    const a = base + rng.range(-spread, spread);
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const v = flight * rng.range(0.6, 1.2);
+    const dist = t.radius * 0.6 + r;
+    world.spawnDroplet(t.x + dx * dist, t.y + dy * dist, t.vx + dx * v, t.vy + dy * v, each, t.id, f.emberImmune, t.color);
+  }
+  return 0;
 }
 
 /** Burning players lose mass as embers; counts down the burn timers. Runs before compression. */
@@ -93,7 +156,9 @@ export function updateBurning(world: World, dt: number): void {
     // Heavy bodies release bigger embers, not more of them.
     const ember = Math.max(f.emberMass, (p.mass * f.burnRate) / f.maxEmbersPerSecond);
     while (p.burnDebt >= ember) {
-      releaseEmber(world, p, ember);
+      // Tiny embers burn away: their mass goes back to the arena.
+      if (ember < f.dustMass) world.arenaMassPool += ember;
+      else releaseEmber(world, p, ember);
       p.burnDebt -= ember;
     }
     if (p.burnTimer === 0) {

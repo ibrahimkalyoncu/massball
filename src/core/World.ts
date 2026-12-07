@@ -16,11 +16,11 @@ import { applyMovementForces, prepareMovement } from '../systems/MovementSystem'
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
 import { applyStoneHits, updateStoneItems, updateStoneTimers, type StoneItem } from '../systems/StoneSystem';
-import type { GameEvent } from './Events';
+import type { GameEvent, KillCause } from './Events';
 import { SLIME_COLORS, type GameConfig } from './GameConfig';
 import { Random } from './Random';
 
-export type KillListener = (victim: Player, killer: Player) => void;
+export type KillListener = (victim: Player, killer: Player, cause: KillCause) => void;
 
 /**
  * The simulation state and the fixed-timestep update. It has no rendering,
@@ -283,7 +283,8 @@ export class World {
     if (!this.stepping) this.flush();
   }
 
-  onPlayerAbsorbed(victim: Player, killer: Player): void {
+  /** Bookkeeping when `killer` kills `victim`; the caller already moved or released its mass. */
+  onPlayerKilled(victim: Player, killer: Player, cause: KillCause): void {
     killer.stats.kills++;
     this.arenaMassPool += victim.boostDebt + victim.burnDebt;
     victim.boostDebt = 0;
@@ -294,8 +295,9 @@ export class World {
       victimName: victim.name,
       killerId: killer.id,
       killerName: killer.name,
+      cause,
     });
-    for (const listener of this.killListeners) listener(victim, killer);
+    for (const listener of this.killListeners) listener(victim, killer, cause);
   }
 
   /** Removes a player without a killer (for example when a human leaves). */

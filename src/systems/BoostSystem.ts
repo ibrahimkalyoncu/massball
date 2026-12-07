@@ -6,6 +6,8 @@ import { neutralRadius } from '../physics/MassModel';
  * Boost: active while the button is held. It burns a share of the player's
  * own mass every second and releases that mass behind the player as edible
  * droplets. It stops by itself at the minimum mass. No cooldown.
+ * The share rises while the boost runs (boostStrain), so a long boost costs
+ * more than the food the player collects on the way.
  */
 export function updateBoost(world: World, dt: number): void {
   const cfg = world.config;
@@ -20,8 +22,12 @@ export function updateBoost(world: World, dt: number): void {
       p.boosting = false;
     }
 
+    if (p.boosting) p.boostStrain = Math.min(1, p.boostStrain + dt / b.strainTime);
+    else p.boostStrain = Math.max(0, p.boostStrain - dt / b.recoverTime);
+
     if (p.boosting) {
-      const consume = Math.min(p.mass * b.massConsumptionPerSecond * dt, p.mass - min);
+      const rate = boostConsumption(p.boostStrain, cfg);
+      const consume = Math.min(p.mass * rate * dt, p.mass - min);
       p.mass -= consume;
       p.boostDebt += consume;
       if (p.mass <= min + 1e-9) {
@@ -40,6 +46,12 @@ export function updateBoost(world: World, dt: number): void {
       p.boostDebt = 0;
     }
   }
+}
+
+/** Share of the mass that the boost burns per second at this strain (0..1). */
+export function boostConsumption(strain: number, cfg: World['config']): number {
+  const b = cfg.boost;
+  return b.massConsumptionPerSecond + (b.maxConsumptionPerSecond - b.massConsumptionPerSecond) * strain;
 }
 
 function releaseDroplet(world: World, p: Player, mass: number): void {

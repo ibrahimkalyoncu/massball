@@ -7,6 +7,7 @@ import type { GameConfig } from './GameConfig';
  *   ?seed=42                    another arena layout
  *   ?dpr=2                      render resolution limit
  *   ?tutorial                   start with the tutorial, also after it was seen
+ *   ?levels=0                   no compression levels: the player grows as it eats
  */
 export interface GameOptions {
   debug: boolean;
@@ -16,6 +17,7 @@ export interface GameOptions {
   seed?: number;
   dpr?: number;
   tutorial?: boolean;
+  levels?: boolean;
 }
 
 export function readUrlOptions(search: string): GameOptions {
@@ -34,6 +36,7 @@ export function readUrlOptions(search: string): GameOptions {
     seed: num('seed', 0, 2 ** 31),
     dpr: num('dpr', 0.5, 4),
     tutorial: params.has('tutorial'),
+    levels: params.has('levels') ? params.get('levels') !== '0' : undefined,
   };
 }
 
@@ -51,4 +54,5 @@ export function applyOptions(cfg: GameConfig, opts: GameOptions): void {
     cfg.neutrals.maxEntities = Math.max(cfg.neutrals.maxEntities, Math.round(cfg.neutrals.maxEntities * opts.neutralScale));
   }
   if (opts.seed !== undefined) cfg.world.seed = Math.round(opts.seed);
+  if (opts.levels !== undefined) cfg.compression.enabled = opts.levels;
 }

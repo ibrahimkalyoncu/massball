@@ -11,7 +11,7 @@ import { formatMass } from '../ui/format';
 import { Hud } from '../ui/Hud';
 import { Screens, type DeathInfo } from '../ui/Screens';
 import { TutorialOverlay } from '../ui/TutorialOverlay';
-import type { GameEvent } from './Events';
+import type { GameEvent, KillCause } from './Events';
 import { createConfig, type GameConfig } from './GameConfig';
 import { GameLoop } from './GameLoop';
 import { applyOptions, type GameOptions } from './UrlOptions';
@@ -124,7 +124,7 @@ export class Game {
       (alpha, frameDt) => this.frame(alpha, frameDt),
     );
 
-    this.arena.killListeners.push((victim, killer) => this.onKill(victim, killer));
+    this.arena.killListeners.push((victim, killer, cause) => this.onKill(victim, killer, cause));
     if (options.debug) {
       // Inspection from the browser console on a test device (?debug only).
       const game = this;
@@ -234,13 +234,15 @@ export class Game {
     this.setState('playing');
   }
 
-  private onKill(victim: Player, killer: Player): void {
+  private onKill(victim: Player, killer: Player, cause: KillCause): void {
     if (victim.id !== this.localId) return;
     this.deathInfo = {
       killerName: killer.name,
+      cause,
       killerColor: killer.color,
       maxMass: victim.stats.maxMass,
       maxLevel: victim.stats.maxLevel,
+      levels: this.cfg.compression.enabled,
       kills: victim.stats.kills,
       timeAlive: this.world.time - victim.stats.spawnTime,
     };
@@ -360,7 +362,7 @@ export class Game {
           if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2, 'level');
           break;
         case 'playerKilled':
-          if (e.killerId === id) this.hud.toast(`Absorbed ${e.victimName}`, 1.6, 'good');
+          if (e.killerId === id) this.hud.toast(`${e.cause === 'crashed' ? 'Crashed' : 'Absorbed'} ${e.victimName}`, 1.6, 'good');
           break;
         case 'shatter':
           if (e.playerId === id) {
@@ -380,7 +382,7 @@ export class Game {
           // The rule shows the first few times only; the flame itself says the rest.
           if (e.playerId === id && e.on && this.fireHints < 3) {
             this.fireHints++;
-            this.hud.toast('On fire! Nobody can absorb you. Hit a bigger player to burn it', 2.4, 'level');
+            this.hud.toast('On fire! Nothing pulls or absorbs you. Crash into players to break them', 2.4, 'level');
           }
           break;
         case 'burn':
