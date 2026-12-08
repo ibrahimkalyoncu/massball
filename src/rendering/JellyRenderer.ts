@@ -40,6 +40,17 @@ const TAIL_SIN = Math.sin(TAIL_SPREAD);
 const TAIL_SHARPNESS = 26;
 const POD_SHARPNESS = 7;
 
+/** Bite mark: seconds it stays, then seconds until the goo has flowed back. */
+const BITE_HOLD = 0.3;
+const BITE_HEAL = 0.9;
+/** Radius of the bite (the round mouth that cut it), in body radii. */
+const BITE_MOUTH = 0.65;
+/** Tooth marks along the cut edge: depth in body radii, and scallops per side of the middle. */
+const TOOTH_DEPTH = 0.075;
+const TOOTH_SCALLOPS = 2;
+/** Samples along each outline curve that the bite cuts (the tooth marks need them). */
+const BITE_SAMPLES = 6;
+
 /**
  * A procedural liquid body: N perimeter points, each with a radial offset
  * (as a fraction of the radius) driven by a damped spring toward a target
@@ -70,6 +81,16 @@ export class JellyBody {
   private say = 0;
   /** 0..1 white flash (compression). */
   flash = 0;
+  /** Bite mark: the side it faces (unit vector), its depth now and at the start (body radii), its age (s; < 0 = none). */
+  private biteX = 1;
+  private biteY = 0;
+  private biteDepth = 0;
+  private biteStart = 0;
+  private biteAge = -1;
+  /** 0..1: how sharp the tooth marks are (they smooth out first while the bite heals). */
+  private teeth = 0;
+  /** Cosine of the half-width of the bite seen from the middle, with a margin (curves inside it are sampled finely). */
+  private biteCos = 1;
 
   constructor(points: number, radius: number, phase: number) {
     this.n = points;
@@ -107,8 +128,70 @@ export class JellyBody {
     this.radiusVel += v;
   }
 
+  /**
+   * A bite out of the side that faces (dirX, dirY): a round piece with tooth
+   * marks, `depth` body radii deep. It stays a moment, then the goo flows
+   * back and the body wobbles.
+   */
+  bite(dirX: number, dirY: number, depth: number): void {
+    const d = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+    this.biteX = dirX / d;
+    this.biteY = dirY / d;
+    this.biteStart = depth;
+    this.biteDepth = depth;
+    this.biteAge = 0;
+    this.teeth = 1;
+  }
+
+  private updateBite(dt: number): void {
+    if (this.biteAge < 0) return;
+    this.biteAge += dt;
+    const heal = (this.biteAge - BITE_HOLD) / BITE_HEAL;
+    if (heal >= 1) {
+      this.biteAge = -1;
+      this.biteDepth = 0;
+      this.teeth = 0;
+      // The last of the goo flows in and the side bulges out a little.
+      this.kick(this.biteX, this.biteY, 1.4, 4);
+      return;
+    }
+    const k = heal <= 0 ? 1 : 1 - heal * heal * (3 - 2 * heal);
+    this.biteDepth = this.biteStart * k;
+    this.teeth = heal <= 0 ? 1 : Math.max(0, 1 - heal * 2.5);
+    const cd = 1 + BITE_MOUTH - this.biteDepth;
+    const half = Math.acos(Math.min(1, (1 + cd * cd - BITE_MOUTH * BITE_MOUTH) / (2 * cd)));
+    this.biteCos = Math.cos(half + (Math.PI * 2) / this.n);
+  }
+
+  /**
+   * The outline factor `rf` (distance / radius) in direction (ux, uy) after
+   * the bite: the round cut with tooth marks along its edge.
+   */
+  private carve(ux: number, uy: number, rf: number): number {
+    const depth = this.biteDepth;
+    if (depth <= 0.002) return rf;
+    const bx = this.biteX;
+    const by = this.biteY;
+    const dot = ux * bx + uy * by;
+    if (dot <= 0) return rf;
+    // The cut is a disk of radius BITE_MOUTH whose center lies cd out along the bite side.
+    const cd = 1 + BITE_MOUTH - depth;
+    const uc = dot * cd;
+    const disc = uc * uc - (cd * cd - BITE_MOUTH * BITE_MOUTH);
+    if (disc <= 0) return rf;
+    let cut = uc - Math.sqrt(disc);
+    if (this.teeth > 0) {
+      // Scallops: |sin| gives round tooth marks with sharp ridges of goo between them.
+      const half = Math.acos(Math.min(1, (1 + cd * cd - BITE_MOUTH * BITE_MOUTH) / (2 * cd)));
+      const q = Math.atan2(bx * uy - by * ux, dot) / Math.max(1e-3, half);
+      if (q > -1 && q < 1) cut -= TOOTH_DEPTH * this.teeth * (1 - q * q * 0.5) * Math.abs(Math.sin(q * Math.PI * TOOTH_SCALLOPS));
+    }
+    return cut < rf ? Math.max(0.05, cut) : rf;
+  }
+
   update(dt: number, input: JellyInput): void {
     this.time += dt;
+    this.updateBite(dt);
     const n = this.n;
     const cos = this.cos;
     const sin = this.sin;
@@ -294,7 +377,8 @@ export class JellyBody {
     const t = f - i;
     const a = this.off[i % n];
     const b = this.off[(i + 1) % n];
-    return 1 + a + (b - a) * t;
+    const rf = 1 + a + (b - a) * t;
+    return this.biteDepth > 0 ? this.carve(Math.cos(angle), Math.sin(angle), rf) : rf;
   }
 
   /**
@@ -306,6 +390,10 @@ export class JellyBody {
    * on phones.
    */
   tracePath(g: Graphics, x: number, y: number, scale = 1, fine = true): void {
+    if (this.biteDepth > 0) {
+      this.traceBitten(g, x, y, scale, fine);
+      return;
+    }
     const n = this.n;
     const R = this.radius * scale;
     const cos = this.cos;
@@ -334,5 +422,56 @@ export class JellyBody {
       my = ny;
     }
     g.closePath();
+  }
+
+  /** tracePath with a bite: the curves near the bite get more points, and every point is cut by it. */
+  private traceBitten(g: Graphics, x: number, y: number, scale: number, fine: boolean): void {
+    const n = this.n;
+    const R = this.radius * scale;
+    const cos = this.cos;
+    const sin = this.sin;
+    const off = this.off;
+    const last = n - 1;
+    let ax = cos[last] * (1 + off[last]);
+    let ay = sin[last] * (1 + off[last]);
+    let bx = cos[0] * (1 + off[0]);
+    let by = sin[0] * (1 + off[0]);
+    let mx = (ax + bx) * 0.5;
+    let my = (ay + by) * 0.5;
+    this.cutVertex(g, x, y, R, mx, my, true);
+    for (let i = 0; i < n; i++) {
+      const j = i === last ? 0 : i + 1;
+      ax = bx;
+      ay = by;
+      bx = cos[j] * (1 + off[j]);
+      by = sin[j] * (1 + off[j]);
+      const nx = (ax + bx) * 0.5;
+      const ny = (ay + by) * 0.5;
+      const near = cos[i] * this.biteX + sin[i] * this.biteY > this.biteCos;
+      const samples = near ? BITE_SAMPLES : fine ? 2 : 1;
+      for (let k = 1; k <= samples; k++) {
+        if (k === samples && i === last) break;
+        const t = k / samples;
+        const u = 1 - t;
+        this.cutVertex(g, x, y, R, u * u * mx + 2 * u * t * ax + t * t * nx, u * u * my + 2 * u * t * ay + t * t * ny, false);
+      }
+      mx = nx;
+      my = ny;
+    }
+    g.closePath();
+  }
+
+  /** Adds the outline point (px, py) (in body radii from the middle) after the bite cut. */
+  private cutVertex(g: Graphics, x: number, y: number, R: number, px: number, py: number, first: boolean): void {
+    const rf = Math.sqrt(px * px + py * py);
+    let vx = px;
+    let vy = py;
+    if (rf > 1e-6) {
+      const f = this.carve(px / rf, py / rf, rf) / rf;
+      vx *= f;
+      vy *= f;
+    }
+    if (first) g.moveTo(x + vx * R, y + vy * R);
+    else g.lineTo(x + vx * R, y + vy * R);
   }
 }

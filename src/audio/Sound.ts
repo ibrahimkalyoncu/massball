@@ -238,7 +238,10 @@ export class Sound {
         if (v > 0.5) {
           this.tone(at + 0.07, 'triangle', 880 * p, 880 * p, 0.22, 0.12 * v);
           this.tone(at + 0.14, 'triangle', 1320 * p, 1320 * p, 0.3, 0.1 * v);
-          return 0.45;
+          // A whole player: chew, then burp (in time with the face).
+          for (let i = 2; i <= 3; i++) this.chew(at + i * 0.25 - 0.03, 0.45 * v, p);
+          this.burp(at + 0.97, 0.5 * v, p);
+          return 1.45;
         }
         return 0.3;
       case 'bite':
@@ -246,7 +249,11 @@ export class Sound {
         this.noise(at, 0.07, 0.45 * v, 'bandpass', 1800 * p, 600 * p, 1.4, 0.002);
         this.tone(at + 0.03, 'sine', 240 * p, 90 * p, 0.18, 0.45 * v);
         this.tone(at + 0.03, 'triangle', 380 * p, 150 * p, 0.14, 0.4 * v);
-        return 0.22;
+        if (v <= 0.5) return 0.22;
+        // The player's own bite: it chews (in time with the face), then burps.
+        for (let i = 1; i <= 3; i++) this.chew(at + i * 0.25 - 0.03, 0.55 * v, p * (1 + (i % 2) * 0.08));
+        this.burp(at + 0.97, 0.5 * v, p);
+        return 1.45;
       case 'bitten':
         // Torn: a rip of noise and a falling wobble, softer than the death sound.
         this.noise(at, 0.18, 0.4 * v, 'bandpass', 2400, 500, 1.2, 0.003);
@@ -373,6 +380,43 @@ export class Sound {
     src.connect(filter).connect(this.envelope(at, dur, gain, attack)).connect(master);
     src.start(at, Math.random() * Math.max(0, buffer.duration - dur - 0.05));
     src.stop(at + dur + 0.02);
+  }
+
+  /** One wet chew: a soft squelch and a small low knock. */
+  private chew(at: number, gain: number, p: number): void {
+    this.noise(at, 0.06, 0.32 * gain, 'bandpass', 1300 * p, 650 * p, 2.2, 0.004);
+    this.tone(at, 'sine', 260 * p, 170 * p, 0.07, 0.3 * gain);
+  }
+
+  /** A cartoon burp: a buzzy low tone that rattles and falls. */
+  private burp(at: number, gain: number, p: number): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+    const dur = 0.42;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150 * p, at);
+    o.frequency.exponentialRampToValueAtTime(92 * p, at + dur);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 3;
+    filter.frequency.setValueAtTime(1000 * p, at);
+    filter.frequency.exponentialRampToValueAtTime(420 * p, at + dur);
+    // The rattle: the loudness wobbles fast.
+    const rattle = ctx.createGain();
+    rattle.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 27;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.45;
+    lfo.connect(depth).connect(rattle.gain);
+    o.connect(filter).connect(rattle).connect(this.envelope(at, dur, gain, 0.03)).connect(master);
+    o.start(at);
+    o.stop(at + dur + 0.02);
+    lfo.start(at);
+    lfo.stop(at + dur + 0.02);
   }
 
   /** Short clicks of noise at random times: fire and broken stone. */

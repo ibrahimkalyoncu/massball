@@ -13,6 +13,13 @@ const TAU = Math.PI * 2;
 export const STONE_COLOR = 0x8d8fa6;
 /** A burning body glows toward this color. */
 const BURN_TINT = 0xff6a2a;
+/** Chewing after a bite or a swallowed player: seconds, and chews per second. Then a burp. */
+export const CHEW_TIME = 0.95;
+const CHEW_RATE = 4;
+const BURP_TIME = 0.75;
+/** Seconds of the hurt face after a bite. */
+export const HURT_TIME = 0.7;
+const CHEEK = 0xff6b9a;
 
 /**
  * Presentation state of one player: the jelly outline and the face. It reads
@@ -37,6 +44,13 @@ export class SlimeVisual {
   dripTimer = Math.random() * 0.6;
   /** Seconds of the happy (eating) face that are left. */
   eat = 0;
+  /** Seconds of chewing left (after a bite or a swallowed player); a burp follows. */
+  chew = 0;
+  /** Seconds of the burp left. */
+  burp = 0;
+  /** Seconds of the hurt face left (this body was bitten). */
+  hurt = 0;
+  private chewBeat = 0;
   /** 0..1: shattered and dizzy. */
   dizzy = 0;
   /** 0..1: stone mode (smoothed; it flickers when the stone time runs out). */
@@ -57,6 +71,13 @@ export class SlimeVisual {
 
   get blinking(): boolean {
     return this.blinkLeft > 0;
+  }
+
+  /** Chews (cheeks puff, the body bobs at each chew), then burps. */
+  startChew(): void {
+    this.chew = CHEW_TIME;
+    this.burp = 0;
+    this.chewBeat = 0;
   }
 
   /**
@@ -86,6 +107,22 @@ export class SlimeVisual {
     this.fear += (fearTarget - this.fear) * (1 - Math.exp(-rate * dt));
     this.dizzy += ((regrouping ? 1 : 0) - this.dizzy) * (1 - Math.exp(-10 * dt));
     if (this.eat > 0) this.eat = Math.max(0, this.eat - dt);
+    if (this.hurt > 0) this.hurt = Math.max(0, this.hurt - dt);
+    if (this.chew > 0) {
+      this.chew -= dt;
+      const beat = Math.floor((CHEW_TIME - this.chew) * CHEW_RATE);
+      if (beat > this.chewBeat) {
+        this.chewBeat = beat;
+        this.jelly.pulse(0.35);
+      }
+      if (this.chew <= 0) {
+        this.chew = 0;
+        this.burp = BURP_TIME;
+        this.jelly.pulse(1.1);
+      }
+    } else if (this.burp > 0) {
+      this.burp = Math.max(0, this.burp - dt);
+    }
 
     // Pupils: at the threat when afraid, else where the body goes. A slow
     // look-around when the body stands still.
@@ -386,7 +423,14 @@ function drawFace(g: Graphics, v: SlimeVisual, x: number, y: number, R: number, 
         else g.lineTo(ex + Math.cos(a) * r, ey + Math.sin(a) * r);
       }
       g.stroke({ width: Math.max(0.8 / zoom, er * 0.15), color: PUPIL });
-    } else if (v.eat > 0) {
+    } else if (v.hurt > 0) {
+      // Squeezed shut: > <
+      const k = er * 0.75;
+      g.moveTo(ex + s * k, ey - k * 0.75)
+        .lineTo(ex - s * k * 0.55, ey)
+        .lineTo(ex + s * k, ey + k * 0.75)
+        .stroke({ width: line, color: PUPIL, cap: 'round', join: 'round' });
+    } else if (v.eat > 0 || v.chew > 0 || v.burp > 0) {
       // Happy closed eyes.
       g.moveTo(ex - er * 0.85, ey + er * 0.3)
         .quadraticCurveTo(ex, ey - er * 1.0, ex + er * 0.85, ey + er * 0.3)
@@ -416,6 +460,25 @@ function drawFace(g: Graphics, v: SlimeVisual, x: number, y: number, R: number, 
         .lineTo(fx + R * 0.06, my - R * 0.035)
         .lineTo(fx + R * 0.12, my)
         .stroke({ width: mw, color: PUPIL, cap: 'round', join: 'round' });
+    } else if (v.hurt > 0) {
+      // Ouch: a small open mouth that trembles.
+      const tremble = Math.sin(time * 40) * R * 0.008;
+      g.ellipse(fx + tremble, my + R * 0.02, R * 0.06, R * 0.075).fill({ color: PUPIL });
+    } else if (v.chew > 0) {
+      // Munching: the mouth opens and shuts, the cheeks puff when it is shut.
+      const open = 0.5 - 0.5 * Math.cos((CHEW_TIME - v.chew) * CHEW_RATE * TAU);
+      const cheek = R * (0.075 + 0.045 * (1 - open));
+      for (let s = -1; s <= 1; s += 2) {
+        g.circle(fx + s * R * 0.2, my - R * 0.005, cheek).fill({ color: lighten(v.color, 0.35), alpha: 0.9 });
+        g.circle(fx + s * R * 0.21, my + R * 0.01, cheek * 0.55).fill({ color: CHEEK, alpha: 0.35 });
+      }
+      g.ellipse(fx, my + R * 0.01, R * 0.1, R * (0.012 + 0.065 * open)).fill({ color: PUPIL });
+      if (open > 0.5) g.ellipse(fx, my + R * (0.01 + 0.04 * open), R * 0.055, R * 0.022 * open).fill({ color: 0xff6b8b });
+    } else if (v.burp > 0) {
+      // Burp: a round mouth that opens wide, then closes.
+      const u = 1 - v.burp / BURP_TIME;
+      const o = Math.sin(Math.PI * Math.min(1, u * 1.3));
+      g.ellipse(fx, my + R * 0.015, R * (0.05 + 0.04 * o), R * (0.03 + 0.08 * o)).fill({ color: PUPIL });
     } else if (v.eat > 0) {
       g.ellipse(fx, my + R * 0.01, R * 0.12, R * 0.09).fill({ color: PUPIL });
       g.ellipse(fx, my + R * 0.06, R * 0.07, R * 0.035).fill({ color: 0xff6b8b });
@@ -425,6 +488,24 @@ function drawFace(g: Graphics, v: SlimeVisual, x: number, y: number, R: number, 
       g.moveTo(fx - R * 0.1, my - R * 0.02)
         .quadraticCurveTo(fx, my + R * 0.07, fx + R * 0.1, my - R * 0.02)
         .stroke({ width: mw, color: PUPIL, cap: 'round' });
+    }
+  }
+
+  if (v.burp > 0 && sr >= 10) {
+    // The burp: a bubble that pops out of the mouth, grows and floats off.
+    const u = 1 - v.burp / BURP_TIME;
+    const my = fy + R * 0.24;
+    for (let b = 0; b < 2; b++) {
+      const w = Math.max(0, Math.min(1, (u - b * 0.18) / 0.82));
+      if (w <= 0) continue;
+      const br = R * (b === 0 ? 0.06 + 0.14 * w : 0.04 + 0.07 * w);
+      const bx = fx + R * (b === 0 ? 0.08 + 0.3 * w : -0.06 + 0.12 * w);
+      const by = my - R * (0.06 + (b === 0 ? 0.62 : 0.45) * w);
+      const a = Math.min(1, (1 - w) * 2.5);
+      g.circle(bx, by, br)
+        .fill({ color: 0xffffff, alpha: 0.16 * a })
+        .stroke({ width: Math.max(1 / zoom, br * 0.12), color: 0xffffff, alpha: 0.75 * a });
+      g.circle(bx - br * 0.35, by - br * 0.35, br * 0.22).fill({ color: 0xffffff, alpha: 0.8 * a });
     }
   }
 

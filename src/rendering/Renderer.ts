@@ -20,7 +20,7 @@ import { FlameTrails } from './FlameTrails';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
-import { drawDroplet, drawPieceEyes, drawSlime, drawSlimeGhost, SlimeVisual, STONE_COLOR, type GooLink } from './SlimeRenderer';
+import { drawDroplet, drawPieceEyes, drawSlime, drawSlimeGhost, HURT_TIME, SlimeVisual, STONE_COLOR, type GooLink } from './SlimeRenderer';
 import { drawStoneItem, STONE_GLOW } from './StoneItems';
 import { createSheenTexture, createSoftDiscTexture } from './Textures';
 
@@ -60,6 +60,8 @@ const REPULSE_COLOR = 0x5ef2ff;
 const SHATTER_COLOR = 0xff4d6d;
 /** The puff when a flame goes out. */
 const SMOKE_COLOR = 0x9a8fb5;
+/** Depth of the bite mark, in body radii. */
+const BITE_DEPTH = 0.42;
 const BADGE_RING = 0x1c1440;
 /** Half size (pixels) of the soft disc texture under the bodies. */
 const DISC_HALF = 64;
@@ -223,6 +225,8 @@ export class Renderer {
                 av.jelly.kick(dx / d, dy / d, 2.2, 2);
                 av.jelly.pulse(0.6);
                 av.eat = 0.8;
+                // A whole player: chew it, then burp.
+                av.startChew();
               }
               this.effects.ring(absorber.x, absorber.y, absorber.radius, absorber.radius * 2.2, 0.45, absorber.color, 3, 0.7);
               this.effects.burst(e.x, e.y, 14, 260, 5, e.preyColor, 0.5);
@@ -363,13 +367,15 @@ export class Renderer {
           if (bv) {
             bv.jelly.kick(e.nx, e.ny, 1.8, 2);
             bv.jelly.pulse(0.7);
-            bv.eat = 0.8;
+            bv.startChew();
           }
           const tv = target ? this.visuals.get(target.id) : undefined;
           if (tv) {
-            tv.jelly.kick(e.nx, e.ny, 3, 2);
-            tv.jelly.pulse(1.4);
-            tv.jelly.flash = Math.max(tv.jelly.flash, 0.7);
+            // A round piece with tooth marks is missing on the side of the biter; it heals by itself.
+            tv.jelly.bite(-e.nx, -e.ny, BITE_DEPTH);
+            tv.jelly.kick(e.nx, e.ny, 1.5, 2);
+            tv.jelly.flash = Math.max(tv.jelly.flash, 0.5);
+            tv.hurt = HURT_TIME;
           }
           this.effects.burst(e.x, e.y, 18, 260, 5, e.color, 0.5);
           this.effects.ring(e.x, e.y, 6, pieceR * 2.2, 0.35, 0xffffff, 3, 0.8);
