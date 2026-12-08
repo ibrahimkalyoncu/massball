@@ -1,5 +1,6 @@
 import './style.css';
 import { Game } from './core/Game';
+import { isNativeApp } from './core/Platform';
 import { readUrlOptions } from './core/UrlOptions';
 import { registerServiceWorker } from './pwa/registerSW';
 
@@ -32,7 +33,8 @@ async function main(): Promise<void> {
     console.error(err);
     root.innerHTML = '<div class="fatal">Massquishy could not start: WebGL may be unavailable on this device.</div>';
   }
-  registerServiceWorker();
+  // The native apps carry their files inside: no offline cache needed.
+  if (!isNativeApp) registerServiceWorker();
 }
 
 void main();

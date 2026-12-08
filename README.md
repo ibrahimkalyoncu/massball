@@ -24,9 +24,10 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run tune` | Prints the gravity tuning table (trap distances, pull strengths, boost escape speeds, radii). |
 | `npm run escape` | Prints whether a boosting player gets away from a chasing predator, for typical masses. |
 | `npm run balance` | Bot matches: life times, deaths, leader changes, fires, for the current rules and variants. |
-| `npm run icons` | Generates the PNG app icons in `public/icons/`. |
+| `npm run icons` | Generates the PNG app icons in `public/icons/`, and the icons and launch images of the native apps in `ios/` and `android/`. |
 | `npm run server:dev` | Runs the multiplayer server locally on port 8787 (no Cloudflare account needed). |
 | `npm run server:deploy` | Deploys the multiplayer server to Cloudflare (run `npx wrangler login` first). |
+| `npm run native:sync` | Builds the web part and copies it into the native apps (`ios/`, `android/`). |
 
 URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` or `?levels=1` (compression levels off or on, saved like the start screen switch), `?server=http://localhost:8787` (use another multiplayer server, for example the local one; `?server=off` hides online play). Press the backquote key (`) to show or hide the debug line on desktop.
 
@@ -208,6 +209,39 @@ This repository deploys itself: `.github/workflows/deploy.yml` runs the tests an
 On iPhone (Safari): open the HTTPS address, tap **Share → Add to Home Screen**, then start Massquishy from the home screen. It opens without browser bars, and it plays offline after the first visit. iOS does not lock the orientation for web apps, so the game shows a rotate message in portrait.
 
 For a quick test on a phone on the same Wi-Fi, `npm run dev` prints a LAN address. Over plain HTTP the game works, but the service worker and installation do not.
+
+## Native apps (App Store and Google Play)
+
+[Capacitor](https://capacitorjs.com/) 9 puts the web build (`dist/`) into an iOS app (`ios/`) and an Android app (`android/`). The game code is the same; `src/core/Platform.ts` tells the native apps apart. App ID (bundle ID): `com.ibrahimkalyoncu.massquishy`, set in `capacitor.config.ts`.
+
+In the native apps:
+
+- The screen stays in landscape and full screen (no status bar; on Android the system bars come back with a swipe from the edge; on iPhone an edge swipe needs a second swipe).
+- Vibration uses the haptic engine (`audio/Haptics.ts`), so it works on iPhone too.
+- There is no service worker and no "Add to Home Screen" tip. Online play uses the same server.
+- iOS is iPhone only for now (`TARGETED_DEVICE_FAMILY` 1): iPad support can come later, but Apple does not allow removing it after a release. iOS 16 or later.
+
+After a change to the web part, run `npm run native:sync` before a local native build. Codemagic runs it itself. `npm run icons` writes the native icons and launch images.
+
+### iOS builds (Codemagic, no Mac needed)
+
+`codemagic.yaml` builds the app on a Codemagic Mac, signs it and sends it to TestFlight. A push to main does not start it (the Mac minutes are limited): start it in Codemagic (Start new build > "iOS to TestFlight") or push a tag such as `v1.0.1`. The build number is the last TestFlight build + 1; the version (1.0) is `MARKETING_VERSION` in `ios/App/App.xcodeproj`.
+
+One-time setup:
+
+1. **Apple Developer** > Certificates, IDs & Profiles > Identifiers > + > App IDs > App: explicit bundle ID `com.ibrahimkalyoncu.massquishy`, description "Massquishy". No capabilities are needed.
+2. **App Store Connect** > Apps > + > New App: iOS, name "Massquishy", bundle ID from step 1, SKU `massquishy`. Then App Information > copy the **Apple ID** (a number) into `APP_STORE_APPLE_ID` in `codemagic.yaml`.
+3. **App Store Connect** > Users and Access > Integrations > App Store Connect API > Team Keys > +: name "Codemagic", access "App Manager". Download the `.p8` file (only once possible) and note the Issuer ID and the Key ID.
+4. **Codemagic** > Team settings > Team integrations > Developer Portal > Manage keys: add the key with the name `massquishy_asc` (the name in `codemagic.yaml`), the Issuer ID, the Key ID and the `.p8` file.
+5. **Codemagic** > Team settings > codemagic.yaml settings > Code signing identities > iOS certificates: generate an Apple Distribution certificate with the key from step 4 (keep the password it shows).
+6. **Apple Developer** > Profiles > +: App Store Connect (distribution) profile for the bundle ID and the certificate from step 5. Then in Codemagic > Code signing identities > iOS provisioning profiles: fetch it.
+7. **Codemagic** > Add application > GitHub > `ibrahimkalyoncu/massquishy`, configured with `codemagic.yaml`.
+
+The store page needs a privacy policy URL: https://ibrahimkalyoncu.github.io/massquishy/privacy.html (`public/privacy.html`). The game collects no data: the name goes to the server only for the time in the room, and the server saves nothing (App Store "App Privacy": Data Not Collected).
+
+### Android
+
+The Android project is ready (landscape, full screen, icons, launch images) but not built or tested yet. A local build needs Android Studio (Capacitor 9: Android Studio 2026.1.4 or later, minSdk 26). A Codemagic Android workflow and the Google Play upload come with a Play Console account. New personal Play Console accounts must run a closed test with at least 12 testers for 14 days before the first release.
 
 ## Multiplayer
 

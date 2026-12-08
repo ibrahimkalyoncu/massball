@@ -1,4 +1,5 @@
 import type { Cue, FeedbackPlan } from './FeedbackPlanner';
+import { canVibrate, vibrate } from './Haptics';
 
 // The storage keys keep the old name (Massball), like the other saved choices.
 const SOUND_KEY = 'massball.sound';
@@ -34,8 +35,8 @@ type AudioContextClass = typeof AudioContext;
  * API (oscillators and filtered noise), so the game loads no audio files.
  *
  * Browsers start audio only after a user gesture: the first tap or key press
- * makes the audio context. Phones without `navigator.vibrate` (iPhone) do not
- * vibrate.
+ * makes the audio context. Vibration: Haptics.ts (iPhone browsers cannot
+ * vibrate; the native apps can).
  */
 export class Sound {
   soundOn: boolean;
@@ -51,8 +52,7 @@ export class Sound {
 
   constructor() {
     this.soundOn = load(SOUND_KEY) !== 'off';
-    // Desktop Chrome has the function too, but nothing to vibrate: touch devices only.
-    this.canVibrate = typeof navigator.vibrate === 'function' && window.matchMedia('(any-pointer: coarse)').matches;
+    this.canVibrate = canVibrate();
     this.vibrateOn = this.canVibrate && load(VIBRATE_KEY) !== 'off';
     const unlock = (): void => this.unlock();
     for (const type of ['pointerdown', 'touchend', 'keydown']) {
@@ -70,7 +70,7 @@ export class Sound {
   setVibrate(on: boolean): void {
     this.vibrateOn = on && this.canVibrate;
     save(VIBRATE_KEY, on ? 'on' : 'off');
-    if (this.vibrateOn) this.vibrate(25);
+    if (this.vibrateOn) vibrate(25);
   }
 
   /** The page is hidden or shown again: the audio stops meanwhile (battery). */
@@ -83,7 +83,7 @@ export class Sound {
   }
 
   play(plan: FeedbackPlan): void {
-    if (plan.vibrate !== null && this.vibrateOn) this.vibrate(plan.vibrate);
+    if (plan.vibrate !== null && this.vibrateOn) vibrate(plan.vibrate);
     if (!this.soundOn || this.hidden || plan.sounds.length === 0) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
@@ -96,14 +96,6 @@ export class Sound {
       if (now - last < (MIN_GAP[s.cue] ?? DEFAULT_GAP)) continue;
       this.lastPlayed.set(s.cue, now);
       voices.push(now + this.voice(s.cue, now + 0.005, s.volume, s.pitch));
-    }
-  }
-
-  private vibrate(pattern: number | number[]): void {
-    try {
-      navigator.vibrate(pattern);
-    } catch {
-      // Some browsers refuse it without a recent tap. Nothing to do.
     }
   }
 

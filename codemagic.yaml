@@ -1,0 +1,58 @@
+# Codemagic: builds the iOS app on a Mac and sends it to TestFlight.
+#
+# Start a build in Codemagic (Start new build > "iOS to TestFlight"), or push a
+# tag that starts with "v" (for example v1.0.1). A push to main does not start
+# it: the Mac build minutes are limited.
+#
+# One-time setup (README, "Native apps"): the App Store Connect API key named
+# "massquishy_asc" in Codemagic, the distribution certificate and the App Store
+# provisioning profile of com.ibrahimkalyoncu.massquishy in Codemagic, the app
+# in App Store Connect, and its Apple ID in APP_STORE_APPLE_ID below.
+workflows:
+  ios-testflight:
+    name: iOS to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: massquishy_asc
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.ibrahimkalyoncu.massquishy
+      vars:
+        # The app's Apple ID: App Store Connect > the app > App Information > Apple ID.
+        APP_STORE_APPLE_ID: 0
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+      # Capacitor 9 needs Node 24 or later and Xcode 27 or later.
+      node: latest
+      xcode: latest
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+    scripts:
+      - name: Install the packages
+        script: npm ci
+      - name: Build and test the web part
+        script: |
+          npm test
+          npm run build
+      - name: Copy the web part into the iOS app
+        script: npx cap sync ios
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Build number = the last TestFlight build + 1
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $((LATEST + 1))" ios/App/App/Info.plist
+      - name: Build the IPA
+        script: xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

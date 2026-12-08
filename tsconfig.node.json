@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["vite.config.ts", "bench/vitest.config.ts"]
+  "include": ["vite.config.ts", "bench/vitest.config.ts", "capacitor.config.ts"]
 }

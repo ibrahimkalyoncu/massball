@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Massquishy</string>
+    <string name="title_activity_main">Massquishy</string>
+    <string name="package_name">com.ibrahimkalyoncu.massquishy</string>
+    <string name="custom_url_scheme">com.ibrahimkalyoncu.massquishy</string>
+</resources>

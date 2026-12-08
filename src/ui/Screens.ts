@@ -1,4 +1,5 @@
 import { SLIME_COLORS } from '../core/GameConfig';
+import { isNativeApp } from '../core/Platform';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
@@ -16,6 +17,7 @@ function title(text: string): string {
 }
 
 function isIosSafariBrowser(): boolean {
+  if (isNativeApp) return false;
   const ua = navigator.userAgent;
   const ios = /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
   const standalone =

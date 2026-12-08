@@ -1,11 +1,13 @@
-// Generates the PWA icons (PNG) without extra dependencies.
+// Generates the PWA icons and the icons and launch images of the native
+// apps (ios/, android/; only when they exist) as PNG, without extra dependencies.
 // Run: npm run icons
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
-const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = join(root, 'public', 'icons');
 mkdirSync(outDir, { recursive: true });
 
 const BG = [0x1c, 0x14, 0x40];
@@ -80,33 +82,60 @@ function mix(a, b, t) {
   return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
 }
 
-function render(size, scale) {
+/** Art-space distance past which every pixel is plain background (no supersampling needed). */
+const PLAIN_BG = 0.62;
+
+/**
+ * Renders the artwork into a width × height PNG. The art is centered;
+ * `scale` is relative to the shorter side. `round`: transparent outside the
+ * inscribed circle. `alpha` false writes RGB without an alpha channel (the
+ * App Store refuses an icon with one).
+ */
+function render(width, height, scale, { round = false, alpha = true } = {}) {
   const ss = 4; // 4x4 supersampling
-  const data = Buffer.alloc(size * (size * 4 + 1));
-  for (let py = 0; py < size; py++) {
-    const row = py * (size * 4 + 1);
+  const side = Math.min(width, height);
+  const bpp = alpha ? 4 : 3;
+  const stride = width * bpp + 1;
+  const data = Buffer.alloc(height * stride);
+  for (let py = 0; py < height; py++) {
+    const row = py * stride;
     data[row] = 0; // filter: none
-    for (let px = 0; px < size; px++) {
+    for (let px = 0; px < width; px++) {
+      const o = row + 1 + px * bpp;
+      // Far from the art: plain background (large launch images stay fast).
+      const ax = (px + 0.5 - width / 2) / side / scale;
+      const ay = (py + 0.5 - height / 2) / side / scale;
+      if (!round && Math.hypot(ax, ay) > PLAIN_BG) {
+        data[o] = BG[0];
+        data[o + 1] = BG[1];
+        data[o + 2] = BG[2];
+        if (alpha) data[o + 3] = 255;
+        continue;
+      }
       let r = 0;
       let g = 0;
       let b = 0;
+      let covered = 0;
       for (let sy = 0; sy < ss; sy++) {
         for (let sx = 0; sx < ss; sx++) {
-          const c = sample((px + (sx + 0.5) / ss) / size, (py + (sy + 0.5) / ss) / size, scale);
+          const u = 0.5 + (px + (sx + 0.5) / ss - width / 2) / side;
+          const v = 0.5 + (py + (sy + 0.5) / ss - height / 2) / side;
+          if (round && Math.hypot(u - 0.5, v - 0.5) > 0.5) continue;
+          const c = sample(u, v, scale);
           r += c[0];
           g += c[1];
           b += c[2];
+          covered++;
         }
       }
-      const n = ss * ss;
-      const o = row + 1 + px * 4;
+      const n = Math.max(1, covered);
       data[o] = Math.round(r / n);
       data[o + 1] = Math.round(g / n);
       data[o + 2] = Math.round(b / n);
-      data[o + 3] = 255;
+      if (alpha) data[o + 3] = Math.round((covered / (ss * ss)) * 255);
     }
   }
-  return encodePng(size, size, data);
+  return encodePng(width, height, data, alpha);
 }
 
 const CRC_TABLE = new Uint32Array(256).map((_, n) => {
@@ -130,12 +159,12 @@ function chunk(type, body) {
   return Buffer.concat([len, typeAndBody, crc]);
 }
 
-function encodePng(width, height, raw) {
+function encodePng(width, height, raw, alpha) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8; // bit depth
-  header[9] = 6; // RGBA
+  header[9] = alpha ? 6 : 2; // RGBA or RGB
   header[10] = 0;
   header[11] = 0;
   header[12] = 0;
@@ -147,13 +176,57 @@ function encodePng(width, height, raw) {
   ]);
 }
 
-const icons = [
-  ['icon-192.png', 192, 1],
-  ['icon-512.png', 512, 1],
-  ['icon-maskable-512.png', 512, 0.78],
-  ['apple-touch-icon.png', 180, 0.92],
-];
-for (const [name, size, scale] of icons) {
-  writeFileSync(join(outDir, name), render(size, scale));
-  console.log(`wrote public/icons/${name}`);
+/** Writes one PNG, `path` relative to the repository root. */
+function write(path, png) {
+  const full = join(root, path);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, png);
+  console.log(`wrote ${path}`);
+}
+
+// PWA.
+write('public/icons/icon-192.png', render(192, 192, 1));
+write('public/icons/icon-512.png', render(512, 512, 1));
+write('public/icons/icon-maskable-512.png', render(512, 512, 0.78));
+write('public/icons/apple-touch-icon.png', render(180, 180, 0.92));
+
+// iOS: the App Store icon (no alpha channel) and the launch image (LaunchScreen.storyboard fills the screen with it).
+const ios = 'ios/App/App/Assets.xcassets';
+if (existsSync(join(root, ios))) {
+  write(`${ios}/AppIcon.appiconset/AppIcon-512@2x.png`, render(1024, 1024, 0.92, { alpha: false }));
+  const splash = render(2732, 2732, 0.2, { alpha: false });
+  for (const name of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png']) {
+    write(`${ios}/Splash.imageset/${name}`, splash);
+  }
+}
+
+// Android: adaptive icon foreground (the art inside the 66/108 safe zone; its
+// edges are plain background, the color of ic_launcher_background), the old
+// square and round icons, and the launch images.
+const res = 'android/app/src/main/res';
+if (existsSync(join(root, res))) {
+  const densities = [
+    ['mdpi', 1],
+    ['hdpi', 1.5],
+    ['xhdpi', 2],
+    ['xxhdpi', 3],
+    ['xxxhdpi', 4],
+  ];
+  for (const [d, k] of densities) {
+    write(`${res}/mipmap-${d}/ic_launcher_foreground.png`, render(108 * k, 108 * k, 0.6));
+    write(`${res}/mipmap-${d}/ic_launcher.png`, render(48 * k, 48 * k, 0.92));
+    write(`${res}/mipmap-${d}/ic_launcher_round.png`, render(48 * k, 48 * k, 0.92, { round: true }));
+  }
+  const splashSizes = [
+    ['mdpi', 480, 320],
+    ['hdpi', 800, 480],
+    ['xhdpi', 1280, 720],
+    ['xxhdpi', 1600, 960],
+    ['xxxhdpi', 1920, 1280],
+  ];
+  for (const [d, w, h] of splashSizes) {
+    write(`${res}/drawable-land-${d}/splash.png`, render(w, h, 0.45, { alpha: false }));
+    write(`${res}/drawable-port-${d}/splash.png`, render(h, w, 0.45, { alpha: false }));
+  }
+  write(`${res}/drawable/splash.png`, render(480, 320, 0.45, { alpha: false }));
 }
