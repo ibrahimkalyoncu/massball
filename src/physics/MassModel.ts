@@ -139,3 +139,19 @@ export function gravityForce(
     (distance * distance + softening * softening)
   );
 }
+
+/** Push power of a player: 1 at `massScaleRef`, more for heavier players, at most `massScaleMax`. */
+export function repulsePower(mass: number, cfg: GameConfig): number {
+  const r = cfg.repulsion;
+  return Math.min(r.massScaleMax, Math.max(1, Math.pow(mass / r.massScaleRef, r.massScaleExponent)));
+}
+
+/** Reach of a push from the body edge: grows with the square root of the power. */
+export function repulseReach(mass: number, cfg: GameConfig): number {
+  return cfg.repulsion.radius * Math.sqrt(repulsePower(mass, cfg));
+}
+
+/** Radius of the shield ring after a push: no other player comes closer to the center. */
+export function shieldRadius(mass: number, bodyRadius: number, cfg: GameConfig): number {
+  return bodyRadius + cfg.repulsion.shieldGap * Math.sqrt(repulsePower(mass, cfg));
+}

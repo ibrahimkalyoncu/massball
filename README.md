@@ -86,7 +86,8 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
   - Heavy neutral objects (50 mass and more) that you cannot absorb break into small food.
 
   Bots take the stones near them, and as stone they do not flee: they ram.
-- **Repulsion** (7 s cooldown): pushes nearby bodies away (light bodies far, heavy bodies little, with recoil for you) and makes you unabsorbable for 1.5 s.
+- **Repulsion** (7 s cooldown): pushes nearby bodies away (light bodies far, heavy bodies little, with recoil for you). Heavier players push harder and farther: the power is (mass / 100)^0.2, from 1 to 3 (about 1.6 at 1,000 mass, 2.5 at 10,000). The impulse grows with the power and the reach (260) with its square root. A pushed player may fly faster than the normal top speed for 0.8 s (up to 1,600 × the pusher's power), and that speed does not heat it, so a push does not set it on fire. A giant at 10,000 mass throws a small player about 1,700 units in 1 s, out of its gravity range.
+- **Shield** after a push (2.5 s): nobody can absorb, burn or crash you, and no other player can come into the ring around you (body radius + 60 × √power). A player that runs into the ring stops there and bounces off a little. When two shields meet, they share the push by mass. The ring shows an arc for the time left. `repulsion.shield` false turns the ring off (the protection then only stops absorption, as before).
 - **Balance.** Large players decay slowly (0.3% per second of the mass above 500); the mass returns to the arena as droplets. New players spawn away from dangerous gravity fields with 3 s of protection.
 
 ## Design decisions to know
@@ -98,6 +99,7 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
   - A trapped player that boosts catches fire after 0.4 s at any speed (`fire.wellHeatTime`), so a predator that boosts after it cannot absorb it.
 
   With both, the prey gets away in every case of `npm run escape` (before: it died in almost every case). In bot matches (`npm run balance`, 3 seeds × 5 min) deaths went from 284 to 65, the average life of the dead from 39 s to 99 s, and the leader changed 52 times instead of 20 (leader/second mass 4.6× → 2.1×). Fire is much more common (918 fires instead of 159). The `boost-held`, `no-well-heat` and `boost-0.5` variants compare the rules. More kills: raise `gravity.boostGravityScale` (0.5 gave 132 deaths without the fire rule) or `fire.wellHeatTime`.
+- **Push grows with mass, and shields.** A trial: the push of a big player throws everything far out of its range, and the shield keeps every player and fireball out for 2.5 s. In bot matches (`npm run balance`, 3 seeds × 5 min) against the old push (`push-old`): deaths 65 → 56, leader changes 52 → 44, burns on the leader 122 → 104, leader/second mass 2.10× → 2.17×. The run-to-run spread is large (`no-shield` and `push-flat` gave 33 and 35 leader changes), so the leader is at most a little safer. If the leader gets too comfortable, shorten `repulsion.protectionTime` or lower `repulsion.massScaleMax`.
 - **Fast movement.** The normal speed is the old boost speed, and boost is ×1.6 on top of it. Gravity (`gravity.G`, the acceleration limits) and the shatter energy (`shatter.criticalSpecificEnergy`) were scaled with it, so escape and shatter feel as before: past about half of a predator's range your normal thrust escapes, a bite at normal speed breaks about a third, a boosted hit breaks the most.
 - **Shatter values.** All in `shatter`: `criticalSpecificEnergy` (Q*, lower = breaks more easily), `maxFraction`, `regroupTime`, the piece sizes and the return flight. Set `shatter.enabled` to false to turn the rule off. `npm run tune` prints the broken share for typical meals and speeds; `npx vitest run --config bench/vitest.config.ts bench/shatter-stats.test.ts --silent=false` prints shatter statistics of a 3-minute bot match.
 - **Only a predator can trap you.** Bodies that cannot absorb you (similar players, neutral objects) can together pull you with at most 55% of your normal thrust (`gravity.nonPredatorPullFactor`). Without this, two 100-mass players stuck together forever.
@@ -145,7 +147,7 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 3. Compute and sum gravity for all pairs in range (force accumulators only).
 4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends).
 5. Integrate acceleration, velocity and position for all bodies at once.
-6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (crash and burn; before the collision response removes the closing speed), soft collisions, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
+6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (crash and burn; before the collision response removes the closing speed), soft collisions, the shield rings after a push, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
 7. Decay, burning (embers), compression, spawns; apply all additions and removals.
 
 ### Liquid bodies

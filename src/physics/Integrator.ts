@@ -34,8 +34,10 @@ export function integrate(world: World, dt: number): void {
     let damp: number;
     let maxSpeed: number;
     if (e.kind === Kind.Player) {
-      damp = Math.exp(-(e as Player).effectiveDrag * dt);
-      maxSpeed = playerMax;
+      const p = e as Player;
+      damp = Math.exp(-p.effectiveDrag * dt);
+      // A player thrown by a strong push may fly faster for a moment (CombatSystem).
+      maxSpeed = p.pushedTimer > 0 ? Math.max(playerMax, p.pushedMaxSpeed) : playerMax;
     } else {
       damp = neutralDamp;
       maxSpeed = neutralMax;

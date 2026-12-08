@@ -9,7 +9,7 @@ import { Kind } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
-import { playerRadius } from '../physics/MassModel';
+import { playerRadius, shieldRadius } from '../physics/MassModel';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
@@ -676,8 +676,19 @@ export class Renderer {
         .stroke({ width: 2 / zoom, color: 0xffffff, alpha: 0.35 + 0.35 * pulse });
       g.ellipse(x - R * 0.55, y - R * 0.7, R * 0.22, R * 0.1).fill({ color: 0xffffff, alpha: 0.35 });
     }
-    if (p.repulseProtection > 0) {
-      g.circle(x, y, R * 1.3).stroke({ width: 2.5 / zoom, color: REPULSE_COLOR, alpha: 0.7 * Math.min(1, p.repulseProtection * 2) });
+    if (p.repulseProtection > 0 && cfg.repulsion.shield) {
+      // The shield after a push: the ring nobody can pass, and an arc for the time left.
+      const ring = R + shieldRadius(p.mass, p.radius, cfg) - p.radius;
+      const fade = Math.min(1, p.repulseProtection * 2.5);
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
+      g.circle(x, y, ring)
+        .fill({ color: REPULSE_COLOR, alpha: (0.07 + 0.03 * pulse) * fade })
+        .stroke({ width: 2 / zoom, color: REPULSE_COLOR, alpha: 0.45 * fade });
+      const left = Math.min(1, p.repulseProtection / cfg.repulsion.protectionTime);
+      const start = -Math.PI / 2;
+      g.moveTo(x + Math.cos(start) * ring, y + Math.sin(start) * ring)
+        .arc(x, y, ring, start, start + left * Math.PI * 2)
+        .stroke({ width: 4 / zoom, color: REPULSE_COLOR, alpha: 0.9 * fade, cap: 'round' });
     }
     if (p.regroupTimer > 0) {
       // Regroup countdown: the arc shrinks until the pieces are back.

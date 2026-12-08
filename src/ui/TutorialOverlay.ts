@@ -53,7 +53,7 @@ const LESSONS: Record<TutorialStep, Lesson> = {
   push: {
     title: 'Push',
     task: [
-      'Tap Push: everything near you flies away, and nobody can absorb you for a moment.',
+      'Tap Push: everything near you flies away, and a shield keeps everybody out for a moment. Bigger slimes push harder.',
       'Press E or right click: everything near you flies away, and nobody can absorb you for a moment.',
     ],
     success: 'Boom!',

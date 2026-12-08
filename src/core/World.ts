@@ -8,7 +8,7 @@ import { getCompressionLevel, neutralRadius } from '../physics/MassModel';
 import { SpatialHash } from '../physics/SpatialHash';
 import { updateAbsorption } from '../systems/AbsorptionSystem';
 import { updateBoost } from '../systems/BoostSystem';
-import { applyAbilities, updateTimers } from '../systems/CombatSystem';
+import { applyAbilities, applyShields, updateTimers } from '../systems/CombatSystem';
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
 import { applyFireContacts, updateBurning, updateHeat } from '../systems/FireSystem';
@@ -126,13 +126,15 @@ export class World {
     integrate(this, dt);
     if (prof) t = this.mark(prof, 'integrate', t);
 
-    // 8. Heat from the new speed; stone hits, fire contacts, collisions and
-    //    absorption on the new positions, then the stone items.
+    // 8. Heat from the new speed; stone hits, fire contacts, collisions, the
+    //    shields after a push and absorption on the new positions, then the
+    //    stone items.
     this.hash.build(entities);
     updateHeat(this, dt);
     applyStoneHits(this);
     applyFireContacts(this);
     resolveCollisions(this);
+    applyShields(this);
     updateAbsorption(this);
     updateStoneItems(this, dt);
     if (prof) t = this.mark(prof, 'contacts', t);

@@ -38,7 +38,9 @@ export function updateHeat(world: World, dt: number): void {
       p.blazing = false;
       continue;
     }
-    const over = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
+    const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
+    // Thrown by a push: the speed neither heats it nor lets the flame burn down.
+    const over = p.pushedTimer > 0 ? Math.min(0, speedOver) : speedOver;
     // Boost against a predator's pull that traps the player heats up too, at any speed: boost lights the escape.
     const strain = p.boosting && p.trapped;
     if (over >= 0 || strain) {
@@ -66,13 +68,15 @@ export function applyFireContacts(world: World): void {
   if (!world.config.fire.enabled) return;
   const cfg = world.config;
   const ratio = cfg.absorption.ratio;
+  const shield = cfg.repulsion.shield;
   const players = world.players;
   for (let i = 0; i < players.length; i++) {
     const s = players[i];
     if (!s.blazing || !s.alive) continue;
     for (let j = 0; j < players.length; j++) {
       const t = players[j];
-      if (t === s || !t.alive || t.blazing || t.spawnProtection > 0) continue;
+      // A shield (after a push) keeps every fireball out.
+      if (t === s || !t.alive || t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0)) continue;
       const lighter = s.mass >= t.mass * ratio;
       if (lighter ? t.absorbProtected : t.burnTimer > 0 || t.burnImmune > 0) continue;
       const dx = t.x - s.x;

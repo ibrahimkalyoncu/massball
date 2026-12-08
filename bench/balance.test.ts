@@ -34,6 +34,18 @@ const VARIANTS: Variant[] = [
   },
   { label: 'no-well-heat', edit: (c) => (c.fire.wellHeatTime = Infinity) },
   { label: 'boost-0.5', edit: (c) => (c.gravity.boostGravityScale = 0.5) },
+  // The push before it grew with mass and left a shield.
+  {
+    label: 'push-old',
+    edit: (c) => {
+      c.repulsion.massScaleMax = 1;
+      c.repulsion.protectionTime = 1.5;
+      c.repulsion.shield = false;
+      c.repulsion.pushNoHeatTime = 0;
+    },
+  },
+  { label: 'no-shield', edit: (c) => (c.repulsion.shield = false) },
+  { label: 'push-flat', edit: (c) => (c.repulsion.massScaleMax = 1) },
   {
     // The rules before fire mode: objects need the absorption ratio, no fire, deep wells.
     label: 'before-fire',

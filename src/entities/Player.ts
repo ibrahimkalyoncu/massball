@@ -34,7 +34,14 @@ export class Player extends Entity {
 
   /** Protection timers (seconds). */
   spawnProtection = 0;
+  /** The shield after a push (CombatSystem.applyShields). */
   repulseProtection = 0;
+  /**
+   * Seconds this player, thrown by a push, gets no heat from speed. Meanwhile
+   * it may fly up to `pushedMaxSpeed`, which grows with the pusher's power.
+   */
+  pushedTimer = 0;
+  pushedMaxSpeed = 0;
 
   /**
    * Seconds until the pieces of the last shatter are back. While it runs the

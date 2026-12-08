@@ -254,7 +254,27 @@ export interface GameConfig {
     impulse: number;
     /** Fraction of the push the player feels as recoil from heavier bodies. */
     recoil: number;
+    /**
+     * Heavier players push harder and farther: power = (mass / massScaleRef)
+     * ^ massScaleExponent, from 1 to massScaleMax. The impulse grows with the
+     * power, the reach (`radius`) and the shield gap with its square root.
+     */
+    massScaleRef: number;
+    massScaleExponent: number;
+    massScaleMax: number;
+    /**
+     * Seconds of the shield after a push: nobody can absorb, burn or crash the
+     * player, and no other player can come into the shield ring.
+     */
     protectionTime: number;
+    /** Off: the protection only stops absorption (no ring, fire still burns). */
+    shield: boolean;
+    /** Shield ring radius = own body radius + shieldGap × √power. */
+    shieldGap: number;
+    /** Restitution of a player that hits a shield ring (0: it stops at the ring). */
+    shieldBounce: number;
+    /** Seconds a pushed player gets no heat from speed: a push does not set it on fire. */
+    pushNoHeatTime: number;
   };
   /**
    * Stone mode: a player that takes a stone item is hard for a while. It is
@@ -559,7 +579,14 @@ export function createConfig(): GameConfig {
       radius: 260,
       impulse: 1200,
       recoil: 0.6,
-      protectionTime: 1.5,
+      massScaleRef: 100,
+      massScaleExponent: 0.2,
+      massScaleMax: 3,
+      protectionTime: 2.5,
+      shield: true,
+      shieldGap: 60,
+      shieldBounce: 0.3,
+      pushNoHeatTime: 0.8,
     },
     stone: {
       // Off for now; the values below are the tested ones for when it comes back.

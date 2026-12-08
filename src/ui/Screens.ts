@@ -45,7 +45,7 @@ export class Screens {
     this.start = document.createElement('div');
     this.start.className = 'screen start-screen';
     const controls = touch
-      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back</p>'
+      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
       '<p class="help">Every player you absorb shatters you for 3 s, and others can steal your pieces. ' +
