@@ -779,9 +779,11 @@ body {
   color: var(--ink);
 }
 
+/* One column per stat (3 without levels, 4 with them): no empty slot. */
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 6px;
   margin: 0 0 12px;
 }
