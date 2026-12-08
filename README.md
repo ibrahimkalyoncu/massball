@@ -39,11 +39,12 @@ URL options for testing on a device: `?debug` (performance line, and `window.mas
 | Boost (hold) | Large right button | Space, Shift or left mouse button |
 | Repulsion | Push | E or right mouse button |
 | Sound on or off | **Sound** on the start screen or in the menu | M, or **Sound** on the start screen or in the menu |
+| Music (next song, or off) | **Music** on the start screen or in the menu | **Music** on the start screen or in the menu |
 | Menu (pause) | Menu button at the top left; Android: back button | Esc, or the menu button at the top left |
 
 There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
 
-The **menu** has Resume, the Sound and Vibrate switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
+The **menu** has Resume, the Sound, Music and Vibrate switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
 
 ## Tutorial
 
@@ -134,7 +135,8 @@ src/
   networking/  Protocol (messages, binary snapshots), Room (server arena, shared with the tests), OnlineSession (WebSocket client),
                RemoteWorld (client copy of the server arena, interpolation), LocalTransport (solo), ServerAddress, Bytes
   tutorial/    TutorialScript (lessons, Snack, Big and Giant, progress; no DOM)
-  audio/       Sound (Web Audio sounds made in code, vibration), FeedbackPlanner (events to sounds; no DOM)
+  audio/       Sound (Web Audio sounds made in code, vibration), FeedbackPlanner (events to sounds; no DOM),
+               Music (plays a song), MusicScore (the four songs as data; no DOM)
   ui/          Hud, Screens, TutorialOverlay (lesson card, target ring, edge arrow)
   pwa/         registerSW, sw.template.js
 tests/         unit tests
@@ -181,7 +183,15 @@ Every sound is made in code with the Web Audio API (oscillators and filtered noi
 - **Your flame** has its own sound: a roar that moves and random crackle while you blaze, softer crackle while you burn. It fades out when the flame goes out or the menu opens.
 - Low sounds also have a higher layer, because phone speakers do not play deep tones.
 
-The start screen has a **Sound** switch and, on phones that can vibrate, a **Vibrate** switch. Both are saved. Browsers start audio only after the first tap or key press. On an iPhone, the silent switch also mutes the game.
+The start screen has a **Sound** switch and, on phones that can vibrate, a **Vibrate** switch. Both are saved.
+
+### Music
+
+Four original songs play in a loop (`audio/MusicScore.ts` holds them as notes; `audio/Music.ts` plays them with oscillators and filtered noise, also without audio files). Each tap on the **Music** switch goes to the next one: **Arcade** (the default, fast and tense), **Bouncy** (happy), **Space** (calm), **Lo-fi** (relaxed and swung), then **Off**. The choice is saved.
+
+- A song has 8 bars and plays 4 times as one loop of about a minute: a calm intro, then drums, then the melody, then a fuller beat.
+- The music is a little quieter behind the start and death screens, and quieter and muffled in the pause menu.
+- It plays only when Sound is on. Browsers start audio only after the first tap or key press. On an iPhone, the silent switch also mutes the game.
 
 ## Performance
 

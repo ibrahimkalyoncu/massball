@@ -43,6 +43,7 @@ export class Screens {
   private onMenu: (() => void) | null = null;
   private onSound: (() => void) | null = null;
   private onVibrate: (() => void) | null = null;
+  private onMusic: (() => void) | null = null;
   private onPause: (() => void) | null = null;
   private onResume: (() => void) | null = null;
   private onLeave: (() => void) | null = null;
@@ -76,6 +77,7 @@ export class Screens {
           <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
           <button class="howto levels" type="button" aria-pressed="true">Levels: On</button>
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
+          <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
           <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
         </div>
         ${controls}
@@ -93,6 +95,7 @@ export class Screens {
         <button class="play resume" type="button">Resume</button>
         <div class="start-buttons">
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
+          <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
           <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
           <button class="howto leave" type="button">Leave game</button>
         </div>
@@ -130,6 +133,7 @@ export class Screens {
     for (const panel of [this.start, this.pause]) {
       this.tap(panel, '.sound', () => this.onSound?.());
       this.tap(panel, '.vibrate', () => this.onVibrate?.());
+      this.tap(panel, '.music', () => this.onMusic?.());
     }
     onTap(this.menuButton, () => this.onPause?.());
     this.tap(this.pause, '.resume', () => this.onResume?.());
@@ -164,6 +168,19 @@ export class Screens {
 
   setSoundHandler(handler: () => void): void {
     this.onSound = handler;
+  }
+
+  /** The Music switch: each tap goes to the next song (and off). */
+  setMusicHandler(handler: () => void): void {
+    this.onMusic = handler;
+  }
+
+  /** Shows the song of the Music switch ('Off' for no music). */
+  setMusic(label: string, on: boolean): void {
+    for (const button of this.allOf('.music')) {
+      button.textContent = `Music: ${label}`;
+      button.setAttribute('aria-pressed', String(on));
+    }
   }
 
   /** Shows the vibration switch (only on devices that can vibrate). */

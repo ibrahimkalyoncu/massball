@@ -1,9 +1,12 @@
 import type { Cue, FeedbackPlan } from './FeedbackPlanner';
 import { canVibrate, vibrate } from './Haptics';
+import { Music, type MusicMood } from './Music';
+import { parseMusic, songOf, type MusicChoice } from './MusicScore';
 
 // The storage keys keep the old name (Massball), like the other saved choices.
 const SOUND_KEY = 'massball.sound';
 const VIBRATE_KEY = 'massball.vibrate';
+const MUSIC_KEY = 'massball.music';
 
 /** The same sound plays again only after this time (s): a fast series of bites stays clear. */
 const MIN_GAP: Partial<Record<Cue, number>> = { eat: 0.05, bigEat: 0.06, boost: 0.15, fireOff: 0.1 };
@@ -13,6 +16,8 @@ const MAX_VOICES = 14;
 const MASTER_VOLUME = 1.5;
 /** Volume of the fire loop at full flame (before the master volume). */
 const FIRE_VOLUME = 0.2;
+/** Volume of the background music (after the limiter input, not through the master gain of the effects). */
+const MUSIC_VOLUME = 0.75;
 
 function load(key: string): string | null {
   try {
@@ -33,8 +38,9 @@ function save(key: string, value: string): void {
 type AudioContextClass = typeof AudioContext;
 
 /**
- * Sound effects and vibration. Every sound is made here with the Web Audio
- * API (oscillators and filtered noise), so the game loads no audio files.
+ * Sound effects, background music (Music.ts) and vibration. Every sound is
+ * made here with the Web Audio API (oscillators and filtered noise), so the
+ * game loads no audio files.
  *
  * Browsers start audio only after a user gesture: the first tap or key press
  * makes the audio context. Vibration: Haptics.ts (iPhone browsers cannot
@@ -43,6 +49,8 @@ type AudioContextClass = typeof AudioContext;
 export class Sound {
   soundOn: boolean;
   vibrateOn: boolean;
+  /** The song of the Music switch, or 'off'. */
+  musicChoice: MusicChoice;
   readonly canVibrate: boolean;
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -54,11 +62,13 @@ export class Sound {
   /** The gain of the fire loop (made at the first flame), and the loop level now. */
   private fireGain: GainNode | null = null;
   private fireLevel = 0;
+  private music: Music | null = null;
 
   constructor() {
     this.soundOn = load(SOUND_KEY) !== 'off';
     this.canVibrate = canVibrate();
     this.vibrateOn = this.canVibrate && load(VIBRATE_KEY) !== 'off';
+    this.musicChoice = parseMusic(load(MUSIC_KEY));
     const unlock = (): void => this.unlock();
     for (const type of ['pointerdown', 'touchend', 'keydown']) {
       window.addEventListener(type, unlock, { capture: true, passive: true });
@@ -76,6 +86,20 @@ export class Sound {
     this.vibrateOn = on && this.canVibrate;
     save(VIBRATE_KEY, on ? 'on' : 'off');
     if (this.vibrateOn) vibrate(25);
+  }
+
+  setMusic(choice: MusicChoice): void {
+    this.musicChoice = choice;
+    save(MUSIC_KEY, choice);
+    this.music?.setSong(songOf(choice));
+  }
+
+  /** Every frame: schedules the next notes of the music, calmer in the menus and muffled while paused. */
+  updateMusic(mood: MusicMood): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.music || ctx.state !== 'running' || !this.soundOn || this.hidden) return;
+    this.music.setMood(mood);
+    this.music.update();
   }
 
   /** The page is hidden or shown again: the audio stops meanwhile (battery). */
@@ -188,6 +212,8 @@ export class Sound {
     this.ctx = ctx;
     this.master = master;
     this.noiseBuffer = noise;
+    this.music = new Music(ctx, limiter, noise, MUSIC_VOLUME);
+    this.music.setSong(songOf(this.musicChoice));
     return ctx;
   }
 

@@ -1,5 +1,7 @@
 import { BotManager } from '../ai/BotController';
 import { FeedbackPlanner, type LocalView } from '../audio/FeedbackPlanner';
+import type { MusicMood } from '../audio/Music';
+import { musicLabel, nextMusic, type MusicChoice } from '../audio/MusicScore';
 import { Sound } from '../audio/Sound';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
@@ -239,6 +241,8 @@ export class Game {
       return true;
     });
     this.screens.setSoundHandler(() => this.setSound(!this.sound.soundOn));
+    this.screens.setMusicHandler(() => this.setMusic(nextMusic(this.sound.musicChoice)));
+    this.showMusic();
     if (this.sound.canVibrate) this.screens.setVibrateHandler(() => this.setVibrate(!this.sound.vibrateOn));
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
     this.tutorialOverlay.setHandlers(
@@ -509,6 +513,23 @@ export class Game {
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
   }
 
+  private setMusic(choice: MusicChoice): void {
+    this.sound.setMusic(choice);
+    this.showMusic();
+  }
+
+  private showMusic(): void {
+    const choice = this.sound.musicChoice;
+    this.screens.setMusic(musicLabel(choice), choice !== 'off');
+  }
+
+  /** Calm music behind the start and death screens, full while playing, muffled in the pause menu. */
+  private get musicMood(): MusicMood {
+    if (this.state === 'tutorial') return 'play';
+    if (this.state !== 'playing') return 'menu';
+    return this.menuOpen ? 'paused' : 'play';
+  }
+
   private setVibrate(on: boolean): void {
     this.sound.setVibrate(on);
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
@@ -661,6 +682,7 @@ export class Game {
     // The roar of the local flame; it fades out in the menus.
     const live = local !== null && this.state === 'playing' && !this.menuOpen;
     this.sound.setFire(live && local.blazing ? 1 : 0, live && local.burning ? 1 : 0, dt);
+    this.sound.updateMusic(this.musicMood);
     if (this.state === 'menu') {
       this.wasBoosting = false;
       return;
