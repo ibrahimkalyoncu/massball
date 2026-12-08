@@ -12,6 +12,7 @@ import { applyAbilities, applyShields, updateTimers } from '../systems/CombatSys
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
 import { applyFireContacts, updateBurning, updateHeat } from '../systems/FireSystem';
+import { updateFlameRings } from '../systems/FlameRingSystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
@@ -126,13 +127,14 @@ export class World {
     integrate(this, dt);
     if (prof) t = this.mark(prof, 'integrate', t);
 
-    // 8. Heat from the new speed; stone hits, fire contacts, collisions, the
-    //    shields after a push and absorption on the new positions, then the
-    //    stone items.
+    // 8. Heat from the new speed; stone hits, fire contacts, flame rings,
+    //    collisions, the shields after a push and absorption on the new
+    //    positions, then the stone items.
     this.hash.build(entities);
     updateHeat(this, dt);
     applyStoneHits(this);
     applyFireContacts(this);
+    updateFlameRings(this, dt);
     resolveCollisions(this);
     applyShields(this);
     updateAbsorption(this);

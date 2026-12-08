@@ -10,11 +10,13 @@ import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
 import { playerRadius, shieldRadius } from '../physics/MassModel';
+import { insidePolygon } from '../systems/FlameRingSystem';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
 import { Effects } from './Effects';
 import { drawBlaze, drawBlazeOver, drawBurn, FLAME_CORE, FLAME_MID, FLAME_OUTER } from './Fire';
+import { FlameTrails } from './FlameTrails';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
@@ -103,6 +105,8 @@ export class Renderer {
   private itemSerials: number[] = [];
   private readonly bodies = new Graphics();
   private readonly effects = new Effects();
+  /** Fire mode: flame trails and the blasts of flame rings (under the bodies). */
+  private readonly trails: FlameTrails;
   /** Level badges (screen space). */
   private readonly badges = new Graphics();
 
@@ -131,6 +135,8 @@ export class Renderer {
     this.background = new BackgroundRenderer(cfg);
     this.discTexture = createSoftDiscTexture(DISC_HALF * 2);
     this.sheen = createSheenTexture();
+    const ring = cfg.fire.ring;
+    this.trails = new FlameTrails(ring.trailTime, ring.cooldown, 16);
   }
 
   async init(parent: HTMLElement, resolution: number): Promise<void> {
@@ -151,6 +157,7 @@ export class Renderer {
       this.background.dots,
       this.background.frame,
       this.field.graphics,
+      this.trails.graphics,
       this.tethers,
       this.under,
       this.neutrals.container,
@@ -368,6 +375,14 @@ export class Renderer {
           if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(e.killed ? 10 : 5);
           break;
         }
+        case 'flameRing': {
+          this.trails.ring(e.playerId, e.x, e.y, e.radius, e.points, this.time, this.effects);
+          const local = world.getPlayer(this.localId);
+          if (e.playerId === this.localId) this.addShake(10);
+          else if (local && insidePolygon(e.points, local.x, local.y)) this.addShake(14);
+          else if (cam.circleVisible(e.x, e.y, e.radius)) this.addShake(4);
+          break;
+        }
         case 'spawn': {
           const p = world.getPlayer(e.playerId);
           if (p) {
@@ -393,6 +408,7 @@ export class Renderer {
     this.drips.length = 0;
     this.neutrals.clearGhosts();
     this.effects.clear();
+    this.trails.clear();
     this.shake = 0;
   }
 
@@ -428,6 +444,7 @@ export class Renderer {
     let ringCount = 0;
     const otherRings = world.config.render.otherRings;
     let leader: Player | null = null;
+    const trailsOn = cfg.fire.enabled && cfg.fire.ring.enabled;
     this.warpSources.length = 0;
     for (const p of world.players) {
       if (!leader || p.mass > leader.mass) leader = p;
@@ -447,11 +464,14 @@ export class Renderer {
         }
       }
       if (cam.circleVisible(x, y, p.radius * 2, 20)) sorted.push(p);
+      if (p.blazing && trailsOn) this.trails.record(p.id, x, y, p.radius, this.time);
     }
     sorted.sort((a, b) => a.mass - b.mass);
 
     this.background.draw(cam, this.warpSources);
     this.field.draw(cam, this.rings, ringCount);
+    this.trails.update(this.time, dt, this.effects);
+    this.trails.draw(cam, this.time);
     this.drawTethers(world, alpha);
     this.neutrals.draw(world, cam, alpha, dt, (id) => {
       const p = world.getPlayer(id);

@@ -274,6 +274,14 @@ export class Sound {
         this.tone(at, 'triangle', 240 * p, 70 * p, 0.35, 0.55 * v);
         this.crackle(at + 0.02, 5, 0.25, 0.2 * v, 2400 * p);
         return 0.46;
+      case 'flameRing':
+        // A short suck of air, then a deep whoomp of flame with a lot of crackle.
+        this.noise(at, 0.14, 0.3 * v, 'bandpass', 220 * p, 1400 * p, 1.2, 0.08);
+        this.noise(at + 0.1, 0.7, 0.62 * v, 'lowpass', 3400 * p, 160 * p, 0.8, 0.01);
+        this.tone(at + 0.1, 'sine', 120 * p, 36 * p, 0.6, 0.55 * v, 0.01);
+        this.tone(at + 0.1, 'triangle', 230 * p, 65 * p, 0.45, 0.5 * v);
+        this.crackle(at + 0.12, 12, 0.6, 0.22 * v, 2800 * p);
+        return 0.8;
       case 'shatter':
         // Glassy pings over a short crack.
         this.noise(at, 0.2, 0.26 * v, 'highpass', 4200 * p, 1800 * p, 0.8);

@@ -69,6 +69,10 @@ export class Player extends Entity {
   burnImmune = 0;
   /** Burned mass that is not yet released as an ember. */
   burnDebt = 0;
+  /** Flame trail of a blazing player (FlameRingSystem): x, y, time triples, oldest first. */
+  trail: number[] = [];
+  /** Seconds until this player leaves a flame trail again after a flame ring. */
+  ringCooldown = 0;
 
   /** Values the movement system computes once per tick. */
   maxSpeed = 0;

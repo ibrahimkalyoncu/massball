@@ -13,6 +13,7 @@ export type Cue =
   | 'burn'
   | 'crash'
   | 'crashKill'
+  | 'flameRing'
   | 'shatter'
   | 'regroup'
   | 'levelUp'
@@ -48,6 +49,7 @@ const HAPTICS: Partial<Record<Cue, number | number[]>> = {
   burn: 25,
   crash: 30,
   crashKill: 55,
+  flameRing: [40, 30, 70],
   shatter: 60,
   levelUp: [25, 40, 25, 40, 50],
   push: 18,
@@ -60,6 +62,7 @@ const HIT_HAPTICS: Partial<Record<Cue, number | number[]>> = {
   burn: 60,
   crash: 50,
   crashKill: [60, 40, 90],
+  flameRing: [60, 40, 90],
   smash: 50,
 };
 
@@ -123,6 +126,10 @@ export class FeedbackPlanner {
           else if (local.visible(e.x, e.y, 0)) this.other(cue, 1);
           break;
         }
+        case 'flameRing':
+          if (e.playerId === id) this.mine('flameRing', 1, 1);
+          else if (local.visible(e.x, e.y, e.radius)) this.other('flameRing', 1);
+          break;
         case 'shatter':
           if (e.playerId === id) this.mine('shatter', 0.6 + 0.4 * e.fraction, 1);
           else if (local.visible(e.x, e.y, 0)) this.other('shatter', 1);

@@ -726,8 +726,11 @@ export class Game {
           // The rule shows the first few times only; the flame itself says the rest.
           if (e.playerId === id && e.on && this.fireHints < 3) {
             this.fireHints++;
-            this.hud.toast('On fire! Nothing pulls or absorbs you. Crash into players to break them', 2.4, 'level');
+            this.hud.toast('On fire! Crash into players, or fly a loop around them', 2.4, 'level');
           }
+          break;
+        case 'flameRing':
+          if (e.playerId === id) this.hud.toast('Flame ring!', 1.4, 'good');
           break;
         case 'burn':
           if (e.playerId === id) {

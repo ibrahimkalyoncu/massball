@@ -1,0 +1,229 @@
+import type { World } from '../core/World';
+import { Kind, type Entity } from '../entities/Entity';
+import type { Neutral } from '../entities/Particle';
+import type { Player } from '../entities/Player';
+import { neutralRadius } from '../physics/MassModel';
+import { crashKill, ignite } from './FireSystem';
+
+/**
+ * Flame rings (fire mode).
+ *
+ * A blazing player leaves a flame trail that lasts `fire.ring.trailTime` s.
+ * When its path crosses its own trail, the loop closes and the area inside
+ * explodes:
+ *  - the food inside flies out from the center, and natural objects heavier
+ *    than a crash piece break into pieces,
+ *  - a lighter player inside (one the owner could absorb) breaks into pieces
+ *    and dies, like a fireball hit,
+ *  - a heavier player inside loses `heavyShare` of its mass as pieces and
+ *    burns.
+ * The same protections as for a fireball hit apply (spawn, shield, a blazing
+ * body, burn immunity). After a ring the trail starts again only after
+ * `cooldown` s. A loop must hold at least the area of a circle with radius
+ * `minRadius`, so a tight wobble does not explode.
+ */
+
+const neighbors: number[] = [];
+const polygon: number[] = [];
+const caught: Entity[] = [];
+
+/** Records the trails and closes the loops. Runs after the fire contacts, on the new positions. */
+export function updateFlameRings(world: World, dt: number): void {
+  const f = world.config.fire;
+  const ring = f.ring;
+  if (!f.enabled || !ring.enabled) return;
+  const now = world.time;
+  const step2 = ring.pointStep * ring.pointStep;
+  const players = world.players;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.ringCooldown > 0) p.ringCooldown = Math.max(0, p.ringCooldown - dt);
+    const trail = p.trail;
+    if (!p.alive || !p.blazing || p.ringCooldown > 0) {
+      trail.length = 0;
+      continue;
+    }
+    let drop = 0;
+    while (drop < trail.length && trail[drop + 2] < now - ring.trailTime) drop += 3;
+    if (drop > 0) trail.splice(0, drop);
+    const n = trail.length;
+    if (n >= 3) {
+      const dx = p.x - trail[n - 3];
+      const dy = p.y - trail[n - 2];
+      if (dx * dx + dy * dy < step2) continue;
+    }
+    trail.push(p.x, p.y, now);
+    if (findLoop(trail, Math.PI * ring.minRadius * ring.minRadius, polygon)) {
+      trail.length = 0;
+      p.ringCooldown = ring.cooldown;
+      explodeFlameRing(world, p, polygon);
+    }
+  }
+}
+
+/**
+ * Checks the newest segment of `trail` (x, y, time triples) against the older
+ * segments. On a crossing that closes a loop with at least `minArea`, writes
+ * the loop into `out` (x, y pairs: the crossing point, then the trail points
+ * after it) and returns true. The newest loop that is big enough wins.
+ */
+export function findLoop(trail: readonly number[], minArea: number, out: number[]): boolean {
+  const m = trail.length / 3;
+  if (m < 4) return false;
+  const ax = trail[(m - 2) * 3];
+  const ay = trail[(m - 2) * 3 + 1];
+  const bx = trail[(m - 1) * 3];
+  const by = trail[(m - 1) * 3 + 1];
+  const rx = bx - ax;
+  const ry = by - ay;
+  // Segment i joins points i and i + 1; segment m - 3 touches the newest one at point m - 2.
+  for (let i = m - 4; i >= 0; i--) {
+    const cx = trail[i * 3];
+    const cy = trail[i * 3 + 1];
+    const sx = trail[(i + 1) * 3] - cx;
+    const sy = trail[(i + 1) * 3 + 1] - cy;
+    const denom = rx * sy - ry * sx;
+    if (Math.abs(denom) < 1e-9) continue;
+    const qx = cx - ax;
+    const qy = cy - ay;
+    const t = (qx * sy - qy * sx) / denom;
+    const u = (qx * ry - qy * rx) / denom;
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    out.length = 0;
+    out.push(ax + rx * t, ay + ry * t);
+    for (let k = i + 1; k <= m - 2; k++) out.push(trail[k * 3], trail[k * 3 + 1]);
+    if (Math.abs(polygonArea(out)) >= minArea) return true;
+  }
+  return false;
+}
+
+/** Signed area of a polygon of x, y pairs (shoelace). */
+export function polygonArea(poly: readonly number[]): number {
+  let a = 0;
+  const n = poly.length;
+  for (let i = 0; i < n; i += 2) {
+    const j = (i + 2) % n;
+    a += poly[i] * poly[j + 1] - poly[j] * poly[i + 1];
+  }
+  return a / 2;
+}
+
+/** True when (x, y) is inside the polygon of x, y pairs (even-odd rule). */
+export function insidePolygon(poly: readonly number[], x: number, y: number): boolean {
+  let inside = false;
+  const n = poly.length;
+  for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+    const xi = poly[i];
+    const yi = poly[i + 1];
+    const xj = poly[j];
+    const yj = poly[j + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** The loop `poly` (x, y pairs) of player `s` explodes. */
+export function explodeFlameRing(world: World, s: Player, poly: readonly number[]): void {
+  const cfg = world.config;
+  const f = cfg.fire;
+  const ring = f.ring;
+  const area = polygonArea(poly);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let cx = 0;
+  let cy = 0;
+  const n = poly.length;
+  for (let i = 0; i < n; i += 2) {
+    const x = poly[i];
+    const y = poly[i + 1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    const j = (i + 2) % n;
+    const cross = x * poly[j + 1] - poly[j] * y;
+    cx += (x + poly[j]) * cross;
+    cy += (y + poly[j + 1]) * cross;
+  }
+  if (Math.abs(area) > 1e-6) {
+    cx /= 6 * area;
+    cy /= 6 * area;
+  } else {
+    cx = (minX + maxX) / 2;
+    cy = (minY + maxY) / 2;
+  }
+  const points: number[] = new Array<number>(n);
+  for (let i = 0; i < n; i++) points[i] = Math.round(poly[i]);
+  world.events.push({ type: 'flameRing', playerId: s.id, x: cx, y: cy, radius: Math.sqrt(Math.abs(area) / Math.PI), points });
+
+  const shield = cfg.repulsion.shield;
+  const ratio = cfg.absorption.ratio;
+  const types = cfg.neutrals.types.length;
+  const rng = world.rng;
+  const half = Math.max(maxX - minX, maxY - minY) / 2;
+  // Collect first: removals and new pieces outside a step flush the world and move the indices.
+  const count = world.hash.query((minX + maxX) / 2, (minY + maxY) / 2, half, neighbors);
+  caught.length = 0;
+  for (let k = 0; k < count; k++) {
+    const e = world.entities[neighbors[k]];
+    if (!e || !e.alive || e === s) continue;
+    if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY || !insidePolygon(poly, e.x, e.y)) continue;
+    caught.push(e);
+  }
+  for (const e of caught) {
+    if (!e.alive) continue;
+    const dx = e.x - cx;
+    const dy = e.y - cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    let nx: number;
+    let ny: number;
+    if (d > 1e-6) {
+      nx = dx / d;
+      ny = dy / d;
+    } else {
+      const a = rng.angle();
+      nx = Math.cos(a);
+      ny = Math.sin(a);
+    }
+    const flight = ring.blastSpeed * rng.range(0.7, 1.2);
+    if (e.kind === Kind.Neutral) {
+      const body = e as Neutral;
+      // Natural objects heavier than a crash piece break; the rest flies out.
+      if (body.typeIndex >= 0 && body.typeIndex < types && body.mass > f.crashPieceMass) breakNeutral(world, body, nx, ny, flight);
+      else {
+        body.vx += nx * flight;
+        body.vy += ny * flight;
+      }
+      continue;
+    }
+    const t = e as Player;
+    if (t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0)) continue;
+    if (s.mass >= t.mass * ratio) {
+      if (!t.absorbProtected) crashKill(world, s, t, nx, ny, flight);
+    } else if (t.burnImmune <= 0) {
+      ignite(world, s, t, t.x, t.y, ring.heavyShare, nx, ny, flight);
+    }
+  }
+}
+
+/** A natural object in a flame ring breaks into food pieces that fly toward (nx, ny). */
+function breakNeutral(world: World, body: Neutral, nx: number, ny: number, flight: number): void {
+  const cfg = world.config;
+  const f = cfg.fire;
+  const pieces = Math.max(2, Math.min(f.crashMaxPieces, Math.round(body.mass / f.crashPieceMass)));
+  const each = body.mass / pieces;
+  const r = neutralRadius(each, cfg);
+  const rng = world.rng;
+  const base = Math.atan2(ny, nx);
+  for (let i = 0; i < pieces; i++) {
+    const a = base + rng.range(-1.2, 1.2);
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const v = flight * rng.range(0.6, 1.1);
+    const dist = Math.max(0, body.radius - r) * 0.7;
+    world.spawnDroplet(body.x + dx * dist, body.y + dy * dist, body.vx + dx * v, body.vy + dy * v, each, -1, 0, body.color);
+  }
+  world.removeEntity(body);
+}

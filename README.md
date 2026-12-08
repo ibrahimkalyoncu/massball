@@ -82,6 +82,7 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
   - nobody can absorb you, and no gravity pulls you: you fly straight,
   - you crash the players you hit instead of absorbing them. A player that you could absorb breaks into pieces and dies (its death screen says "Crashed by"). A heavier player loses 12% of its mass as pieces at once, then it burns for 3.5 s and loses 7% of its mass per second as embers that fly out of its gravity well. Anyone can eat pieces and embers at once; the hit player can take them back only after 15 s. After a burn it cannot catch fire again for 3 s.
   - pieces and embers lighter than 20 burn away in sparks; their mass goes back to the arena. So a small crashed player leaves nothing, and only big burning players (from about 1,400 mass) drop embers.
+  - **Flame ring (trial).** You leave a flame trail that lasts 2 s. When your path crosses your trail, the loop closes and everything inside explodes: food flies out from the center, objects heavier than 30 break into food pieces, a player you could absorb breaks into pieces and dies ("Crashed by"), and a heavier player loses 25% of its mass as pieces and burns. Spawn protection, the shield after a push, a blazing body and burn immunity keep a player safe, as for a hit. The loop must hold at least the area of a circle with radius 55, and after a ring your trail starts again only after 4 s. To close a ring, turn the stick around once in about 1.3 to 2 s: the loop then has a radius of about 60 to 180 units. A hard turn at a fixed angle slows you down and makes a spiral that does not cross itself. Values: `fire.ring` (`enabled`, `trailTime`, `pointStep`, `minRadius`, `blastSpeed`, `heavyShare`, `cooldown`). Bots do not fly rings on purpose yet.
 
   When you slow down, the flame burns on and goes out after 2.5 s (it gets smaller; speed fills it again). Heat that did not ignite yet goes in 0.6 s. Bots catch fire when they flee or chase, run up at bigger players to burn them, and push blazing players away.
 - **Stone mode** (off for now: `stone.enabled`). Stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
@@ -125,11 +126,12 @@ src/
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
   systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Fire (heat, flame, burning),
+               FlameRing (flame trails and ring blasts),
                Stone (items, stone mode, hits; off),
                Compression, Decay, Spawn
   ai/          BotController (bots and respawn)
   rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
-               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), StoneItems, Textures, Effects,
+               BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), FlameTrails (flame trails and ring blasts), StoneItems, Textures, Effects,
                Camera, Colors
   input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
   networking/  Protocol (messages, binary snapshots), Room (server arena, shared with the tests), OnlineSession (WebSocket client),
@@ -153,7 +155,7 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 3. Compute and sum gravity for all pairs in range (force accumulators only).
 4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends).
 5. Integrate acceleration, velocity and position for all bodies at once.
-6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (crash and burn; before the collision response removes the closing speed), soft collisions, the shield rings after a push, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
+6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (crash and burn; before the collision response removes the closing speed), the flame trails and rings, soft collisions, the shield rings after a push, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
 7. Decay, burning (embers), compression, spawns; apply all additions and removals.
 
 ### Liquid bodies
@@ -177,7 +179,7 @@ Everything is drawn with PixiJS Graphics, sprites and particles; there are no im
 
 Every sound is made in code with the Web Audio API (oscillators and filtered noise), so there are no audio files (`audio/Sound.ts`). `audio/FeedbackPlanner.ts` turns the events of a frame into sounds and a vibration:
 
-- **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, glass for shatter, a rising chord for a new level, and a fall when you die.
+- **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, a deep whoomp for a flame ring, glass for shatter, a rising chord for a new level, and a fall when you die.
 - **What other players do** plays at 30% volume, and only on the screen. Their food makes no sound. The arena behind the start screen is silent.
 - **Vibration** (Android phones and the native apps; iPhone browsers cannot vibrate) comes only for your own events. A hit you take vibrates longer than a hit you give.
 - **Your flame** has its own sound: a roar that moves and random crackle while you blaze, softer crackle while you burn. It fades out when the flame goes out or the menu opens.

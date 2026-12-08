@@ -397,6 +397,27 @@ export interface GameConfig {
      * back to the arena (SpawnSystem), not to food on the spot.
      */
     dustMass: number;
+    /**
+     * Flame ring: a blazing player leaves a flame trail. When it crosses its
+     * own trail, the closed loop explodes: the food inside flies out, big
+     * objects break, a lighter player inside breaks into pieces (it dies) and
+     * a heavier player inside loses `heavyShare` of its mass and burns.
+     */
+    ring: {
+      enabled: boolean;
+      /** Seconds a trail point stays. */
+      trailTime: number;
+      /** Smallest distance between two trail points. */
+      pointStep: number;
+      /** The loop must hold at least the area of a circle with this radius. */
+      minRadius: number;
+      /** Speed (units/s) the blast gives the bodies inside, outward from the center. */
+      blastSpeed: number;
+      /** Share of its mass a heavier player inside the loop loses at once. */
+      heavyShare: number;
+      /** Seconds after a ring before the player leaves a trail again. */
+      cooldown: number;
+    };
   };
   spawn: {
     protectionTime: number;
@@ -634,6 +655,15 @@ export function createConfig(): GameConfig {
       crashMaxPieces: 16,
       crashPieceSpeed: 650,
       dustMass: 20,
+      ring: {
+        enabled: true,
+        trailTime: 2,
+        pointStep: 12,
+        minRadius: 55,
+        blastSpeed: 650,
+        heavyShare: 0.25,
+        cooldown: 4,
+      },
     },
     spawn: {
       protectionTime: 3,

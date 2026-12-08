@@ -73,4 +73,10 @@ export type GameEvent =
   | { type: 'fire'; playerId: number; x: number; y: number; on: boolean }
   /** A blazing player set player `targetId` on fire at the contact point (x, y). */
   | { type: 'burn'; playerId: number; targetId: number; x: number; y: number }
+  /**
+   * A blazing player closed a loop with its flame trail and the area inside
+   * exploded. (x, y): the center of the loop. `radius`: the radius of a circle
+   * with the same area. `points`: the loop as x, y pairs in whole units.
+   */
+  | { type: 'flameRing'; playerId: number; x: number; y: number; radius: number; points: number[] }
   | { type: 'spawn'; playerId: number };

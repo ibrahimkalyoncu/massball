@@ -85,49 +85,51 @@ export function applyFireContacts(world: World): void {
       const d2 = dx * dx + dy * dy;
       if (d2 >= reach * reach) continue;
       const d = Math.sqrt(d2);
-      if (lighter) crashKill(world, s, t, dx, dy, d);
-      else ignite(world, s, t, dx, dy, d);
+      const nx = d > 1e-6 ? dx / d : 1;
+      const ny = d > 1e-6 ? dy / d : 0;
+      const flight = world.config.fire.crashPieceSpeed + Math.max(0, (s.vx - t.vx) * nx + (s.vy - t.vy) * ny) * 0.3;
+      if (lighter) crashKill(world, s, t, nx, ny, flight);
+      else {
+        const k = s.radius / Math.max(d, 1e-6);
+        ignite(world, s, t, s.x + dx * k, s.y + dy * k, cfg.fire.crashShare, nx, ny, flight);
+      }
     }
   }
 }
 
-/** Sets player `t` on fire and breaks a share off it; `s` touched it (dx, dy from s to t, distance d). */
-export function ignite(world: World, s: Player, t: Player, dx: number, dy: number, d: number): void {
+/**
+ * Sets player `t` on fire (`s` did it, at the point x, y) and breaks `share`
+ * of its mass off as pieces that fly toward (nx, ny) at about `flight`.
+ */
+export function ignite(world: World, s: Player, t: Player, x: number, y: number, share: number, nx: number, ny: number, flight: number): void {
   const f = world.config.fire;
   t.burnTimer = f.burnTime;
-  const k = d > 1e-6 ? s.radius / d : 0;
-  const x = s.x + dx * k;
-  const y = s.y + dy * k;
   world.events.push({ type: 'burn', playerId: s.id, targetId: t.id, x, y });
-  const broken = Math.min(t.mass * f.crashShare, t.mass - world.config.mass.min);
+  const broken = Math.min(t.mass * share, t.mass - world.config.mass.min);
   if (broken <= 0) return;
   t.mass -= broken;
   refreshPlayerDerived(world, t);
-  const nx = d > 1e-6 ? dx / d : 1;
-  const ny = d > 1e-6 ? dy / d : 0;
-  const dust = scatterPieces(world, s, t, broken, nx, ny, 1.4, 1);
+  const dust = scatterPieces(world, t, broken, nx, ny, 1.4, 1, flight);
   world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x, y, nx, ny, mass: broken, dust, killed: false, color: t.color });
 }
 
-/** The whole lighter player `t` breaks into pieces: it dies. */
-function crashKill(world: World, s: Player, t: Player, dx: number, dy: number, d: number): void {
+/** The whole lighter player `t` breaks into pieces that fly mostly toward (nx, ny): it dies. `s` killed it. */
+export function crashKill(world: World, s: Player, t: Player, nx: number, ny: number, flight: number): void {
   const f = world.config.fire;
-  const nx = d > 1e-6 ? dx / d : 1;
-  const ny = d > 1e-6 ? dy / d : 0;
   const mass = t.mass;
-  const dust = scatterPieces(world, s, t, mass, nx, ny, 2.4, f.crashMinPieces);
+  const dust = scatterPieces(world, t, mass, nx, ny, 2.4, f.crashMinPieces, flight);
   world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x: t.x, y: t.y, nx, ny, mass, dust, killed: true, color: t.color });
   world.removeEntity(t);
   world.onPlayerKilled(t, s, 'crashed');
 }
 
 /**
- * Breaks `mass` off player `t` as pieces that fly away from `s` (spread
- * `spread` rad to each side of the hit direction). Pieces lighter than
+ * Breaks `mass` off player `t` as pieces that fly toward (nx, ny) (spread
+ * `spread` rad to each side) at about `flight`. Pieces lighter than
  * `fire.dustMass` burn away instead: their mass goes to the arena pool.
  * Returns the burned (dust) mass.
  */
-function scatterPieces(world: World, s: Player, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number): number {
+function scatterPieces(world: World, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number, flight: number): number {
   const cfg = world.config;
   const f = cfg.fire;
   const pieces = Math.max(fewest, Math.min(f.crashMaxPieces, Math.round(mass / f.crashPieceMass)));
@@ -139,8 +141,6 @@ function scatterPieces(world: World, s: Player, t: Player, mass: number, nx: num
   const r = neutralRadius(each, cfg);
   const rng = world.rng;
   const base = Math.atan2(ny, nx);
-  const closing = Math.max(0, (s.vx - t.vx) * nx + (s.vy - t.vy) * ny);
-  const flight = f.crashPieceSpeed + closing * 0.3;
   for (let i = 0; i < pieces; i++) {
     const a = base + rng.range(-spread, spread);
     const dx = Math.cos(a);
