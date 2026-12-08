@@ -4,7 +4,7 @@ import { Sound } from '../audio/Sound';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
-import { createCommand } from '../input/PlayerCommand';
+import { clearCommand, createCommand } from '../input/PlayerCommand';
 import { LocalTransport } from '../networking/LocalTransport';
 import { ConnectionError, fetchOnlineCount, OnlineSession } from '../networking/OnlineSession';
 import { serverAddress } from '../networking/ServerAddress';
@@ -20,6 +20,7 @@ import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent, KillCause } from './Events';
 import { createConfig, type GameConfig } from './GameConfig';
 import { GameLoop } from './GameLoop';
+import { onBackButton } from './Platform';
 import { applyOptions, type GameOptions } from './UrlOptions';
 import { World } from './World';
 
@@ -142,6 +143,8 @@ export class Game {
   private readonly view: ViewTarget = { x: 0, y: 0, halfHeight: 300 };
   private snapCamera = true;
   private orientationPaused = false;
+  /** The pause menu is open. Solo play stops meanwhile; online play goes on. */
+  private menuOpen = false;
 
   private debug: boolean;
   private fps = 60;
@@ -223,6 +226,18 @@ export class Game {
     if (this.server) this.screens.setModeHandler(() => this.setOnlineMode(!this.onlineMode));
     this.screens.setOnline(this.onlineMode);
     this.screens.setMenuHandler(() => this.toMenu());
+    this.screens.setPauseHandlers(
+      () => this.openMenu(),
+      () => this.closeMenu(),
+      () => this.leaveGame(),
+    );
+    onBackButton(() => {
+      if (this.menuOpen) this.closeMenu();
+      else if (this.state === 'playing') this.openMenu();
+      else if (this.state === 'tutorial') this.endTutorial();
+      else return false;
+      return true;
+    });
     this.screens.setSoundHandler(() => this.setSound(!this.sound.soundOn));
     if (this.sound.canVibrate) this.screens.setVibrateHandler(() => this.setVibrate(!this.sound.vibrateOn));
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
@@ -240,6 +255,8 @@ export class Game {
     document.addEventListener('visibilitychange', () => {
       this.sound.setHidden(document.hidden);
       if (document.hidden) {
+        // Back in the game, the player decides when it goes on.
+        this.openMenu();
         this.loop.stop();
         this.input.reset();
       } else {
@@ -255,6 +272,10 @@ export class Game {
     updateOrientation();
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Backquote') this.debug = !this.debug;
+      if (e.code === 'Escape' && !e.repeat) {
+        if (this.menuOpen) this.closeMenu();
+        else this.openMenu();
+      }
       // M: sound on or off (not while the player types a name).
       if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
         this.setSound(!this.sound.soundOn);
@@ -271,10 +292,57 @@ export class Game {
 
   private setState(state: State): void {
     this.state = state;
-    // 60 fps while playing; behind the start and death screens 30 fps is enough.
-    this.loop.maxFps = state === 'playing' || state === 'tutorial' ? 60 : 30;
+    if (state !== 'playing' && this.menuOpen) {
+      this.menuOpen = false;
+      this.screens.hidePause();
+    }
+    this.updateFrameLimit();
     this.root.dataset.state = state;
     this.hud.setVisible(state === 'playing' || state === 'tutorial');
+  }
+
+  /** 60 fps while playing; behind the start, pause and death screens 30 fps is enough. */
+  private updateFrameLimit(): void {
+    const active = (this.state === 'playing' && !this.menuOpen) || this.state === 'tutorial';
+    this.loop.maxFps = active ? 60 : 30;
+  }
+
+  /** True while solo play waits: the pause menu is open, or a phone is held upright. */
+  private get simPaused(): boolean {
+    return this.orientationPaused || (this.menuOpen && !this.online);
+  }
+
+  /** The pause menu (pause button, Esc, Android back, or the app went to the background). */
+  private openMenu(): void {
+    if (this.state !== 'playing' || this.menuOpen) return;
+    this.menuOpen = true;
+    this.input.reset();
+    this.screens.showPause(this.online !== null);
+    this.updateFrameLimit();
+  }
+
+  private closeMenu(): void {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.input.reset();
+    this.screens.hidePause();
+    this.updateFrameLimit();
+  }
+
+  /** "Leave game" in the pause menu: back to the start screen (online: leave the room). */
+  private leaveGame(): void {
+    this.closeMenu();
+    if (this.online) {
+      this.leaveOnline(null);
+      return;
+    }
+    const local = this.world.getPlayer(this.localId);
+    if (local) this.world.removePlayer(local);
+    this.localId = -1;
+    this.spectateId = -1;
+    this.deathInfo = null;
+    this.setState('menu');
+    this.showStart();
   }
 
   /** The playable tutorial in its own practice world; the arena waits meanwhile. */
@@ -477,6 +545,7 @@ export class Game {
   /** The local player died: spectate the killer, then show the death screen. */
   private died(info: DeathInfo, killerId: number): void {
     this.sound.play(this.feedback.death());
+    this.closeMenu();
     this.deathInfo = info;
     this.deathTimer = 1.1;
     this.spectateId = killerId;
@@ -493,11 +562,13 @@ export class Game {
       // The server runs the arena: only the input goes out.
       const local = this.world.getPlayer(this.localId);
       if (local && this.state === 'playing') {
-        this.writeLocalCommand(local);
+        if (this.menuOpen) clearCommand(this.localCommand);
+        else this.writeLocalCommand(local);
         this.online.sendInput(this.localCommand, dt);
       }
       return;
     }
+    if (this.menuOpen) return;
     if (this.tutorial) this.localId = this.tutorial.localId;
     const local = this.world.getPlayer(this.localId);
     if (local && (this.state === 'playing' || this.state === 'tutorial')) {
@@ -553,9 +624,9 @@ export class Game {
     this.handleUiEvents(events);
     this.renderer.handleEvents(events, world);
 
-    const effAlpha = this.orientationPaused ? 1 : alpha;
+    const effAlpha = this.simPaused ? 1 : alpha;
     const local = world.getPlayer(this.localId) ?? null;
-    this.playFeedback(events, local);
+    this.playFeedback(events, local, frameDt);
     this.updateView(local, effAlpha);
 
     const t0 = performance.now();
@@ -586,7 +657,10 @@ export class Game {
   }
 
   /** Sounds and vibration for the events of the frame. The arena behind the start screen is silent. */
-  private playFeedback(events: readonly GameEvent[], local: Player | null): void {
+  private playFeedback(events: readonly GameEvent[], local: Player | null, dt: number): void {
+    // The roar of the local flame; it fades out in the menus.
+    const live = local !== null && this.state === 'playing' && !this.menuOpen;
+    this.sound.setFire(live && local.blazing ? 1 : 0, live && local.burning ? 1 : 0, dt);
     if (this.state === 'menu') {
       this.wasBoosting = false;
       return;

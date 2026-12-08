@@ -1,6 +1,7 @@
 import type { Graphics } from 'pixi.js';
 
 /** Colors of the flames, from the outer edge to the hot core. */
+export const FLAME_DEEP = 0xc81e14;
 export const FLAME_OUTER = 0xff4a1c;
 export const FLAME_MID = 0xff9a1f;
 export const FLAME_CORE = 0xffe36b;
@@ -18,9 +19,10 @@ interface FlameLayer {
 }
 
 const BLAZE: readonly FlameLayer[] = [
-  { scale: 1.34, tail: 1.9, color: FLAME_OUTER, alpha: 0.5 },
-  { scale: 1.2, tail: 1.35, color: FLAME_MID, alpha: 0.65 },
-  { scale: 1.08, tail: 0.85, color: FLAME_CORE, alpha: 0.7 },
+  { scale: 1.6, tail: 2.7, color: FLAME_DEEP, alpha: 0.35 },
+  { scale: 1.42, tail: 2.1, color: FLAME_OUTER, alpha: 0.6 },
+  { scale: 1.26, tail: 1.5, color: FLAME_MID, alpha: 0.75 },
+  { scale: 1.12, tail: 0.95, color: FLAME_CORE, alpha: 0.85 },
 ];
 
 const BURN: readonly FlameLayer[] = [
@@ -72,5 +74,34 @@ export function drawBurn(g: Graphics, x: number, y: number, R: number, time: num
       else g.lineTo(px, py);
     }
     g.closePath().fill({ color: layer.color, alpha: layer.alpha * k });
+  }
+}
+
+/**
+ * The heat over a blazing body: an orange wash, a white-hot glow on the front
+ * and flame licks on the rim, so the whole slime reads as a fireball. The face
+ * stays visible. Draw it after the body. (dx, dy): direction of motion.
+ */
+export function drawBlazeOver(g: Graphics, x: number, y: number, R: number, dx: number, dy: number, time: number, k: number): void {
+  const pulse = 0.5 + 0.5 * Math.sin(time * 23);
+  g.circle(x, y, R * 1.02).fill({ color: FLAME_MID, alpha: (0.22 + 0.06 * pulse) * k });
+  g.circle(x + dx * R * 0.45, y + dy * R * 0.45, R * 0.55).fill({ color: FLAME_CORE, alpha: 0.22 * k });
+  g.circle(x + dx * R * 0.6, y + dy * R * 0.6, R * 0.28).fill({ color: 0xffffff, alpha: 0.18 * k });
+  // Licks: short tongues over the rim, mostly at the sides and behind.
+  const heading = Math.atan2(dy, dx);
+  for (let i = 0; i < 9; i++) {
+    const a = heading + Math.PI * (0.35 + (1.3 * i) / 8);
+    const beat = Math.max(0, Math.sin(time * 14 + i * 2.3));
+    const len = R * (0.18 + 0.32 * beat) * k;
+    const bx = x + Math.cos(a) * R * 0.9;
+    const by = y + Math.sin(a) * R * 0.9;
+    const w = R * 0.16;
+    const nx = -Math.sin(a);
+    const ny = Math.cos(a);
+    g.moveTo(bx + nx * w, by + ny * w)
+      .lineTo(bx + Math.cos(a) * len, by + Math.sin(a) * len)
+      .lineTo(bx - nx * w, by - ny * w)
+      .closePath()
+      .fill({ color: i % 2 === 0 ? FLAME_CORE : FLAME_MID, alpha: 0.7 * k });
   }
 }

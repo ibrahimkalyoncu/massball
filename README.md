@@ -38,9 +38,12 @@ URL options for testing on a device: `?debug` (performance line, and `window.mas
 | Move | Left thumb: floating 360° joystick | Mouse (move toward the pointer), WASD or arrow keys |
 | Boost (hold) | Large right button | Space, Shift or left mouse button |
 | Repulsion | Push | E or right mouse button |
-| Sound on or off | **Sound** on the start screen | M, or **Sound** on the start screen |
+| Sound on or off | **Sound** on the start screen or in the menu | M, or **Sound** on the start screen or in the menu |
+| Menu (pause) | Menu button at the top left; Android: back button | Esc, or the menu button at the top left |
 
 There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
+
+The **menu** has Resume, the Sound and Vibrate switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
 
 ## Tutorial
 
@@ -153,7 +156,7 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 
 ### Liquid bodies
 
-Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). In stone mode the soft parts mostly stop and the outline gets facets, with cracks and flat chips on a matte gray body; it flickers in the last 1.5 s. In fire mode an orange glow grows with the heat; a blazing body sits in a flickering comet of flame with sparks behind it, and a burning body has flame tongues all around and glows orange while its embers fly out. It is visual only: the physics uses circles.
+Each player is drawn from 48 perimeter points (configurable, 32–64) with damped springs. The target shape comes from velocity (stretch, two thin tails behind and a bulge in front), slow lumps that drift around the outline, acceleration (inertia lag), net gravity (tidal stretch toward the pull), contacts (flattening against touching bodies with area kept about constant), boost, absorption (stretch into the absorber) and compression (radius collapse with overshoot and a flash). In stone mode the soft parts mostly stop and the outline gets facets, with cracks and flat chips on a matte gray body; it flickers in the last 1.5 s. In fire mode an orange glow grows with the heat; a blazing body sits in a large flickering comet of flame (dark red at the edge, white-yellow at the core) with many sparks behind it, the body itself glows orange with flame tongues at the rim, and the glow around it is large, and a burning body has flame tongues all around and glows orange while its embers fly out. It is visual only: the physics uses circles.
 
 ### Look
 
@@ -174,7 +177,8 @@ Every sound is made in code with the Web Audio API (oscillators and filtered noi
 
 - **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, glass for shatter, a rising chord for a new level, and a fall when you die.
 - **What other players do** plays at 30% volume, and only on the screen. Their food makes no sound. The arena behind the start screen is silent.
-- **Vibration** (Android phones only: iPhone browsers cannot vibrate) comes only for your own events. A hit you take vibrates longer than a hit you give.
+- **Vibration** (Android phones and the native apps; iPhone browsers cannot vibrate) comes only for your own events. A hit you take vibrates longer than a hit you give.
+- **Your flame** has its own sound: a roar that moves and random crackle while you blaze, softer crackle while you burn. It fades out when the flame goes out or the menu opens.
 - Low sounds also have a higher layer, because phone speakers do not play deep tones.
 
 The start screen has a **Sound** switch and, on phones that can vibrate, a **Vibrate** switch. Both are saved. Browsers start audio only after the first tap or key press. On an iPhone, the silent switch also mutes the game.

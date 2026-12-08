@@ -14,7 +14,7 @@ import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
 import { Effects } from './Effects';
-import { drawBlaze, drawBurn, FLAME_CORE, FLAME_MID, FLAME_OUTER } from './Fire';
+import { drawBlaze, drawBlazeOver, drawBurn, FLAME_CORE, FLAME_MID, FLAME_OUTER } from './Fire';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
 import { NeutralRenderer } from './NeutralRenderer';
@@ -667,6 +667,12 @@ export class Renderer {
 
     // A stone has no goo necks.
     drawSlime(g, v, x, y, zoom, this.time + v.phase, leader, this.links, v.stone > 0.5 ? 0 : linkCount, this.sheen);
+    if (v.blaze > 0) {
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const fx = speed > 30 ? p.vx / speed : p.facingX;
+      const fy = speed > 30 ? p.vy / speed : p.facingY;
+      drawBlazeOver(g, x, y, R, fx, fy, this.time + v.phase, v.blaze);
+    }
 
     if (p.spawnProtection > 0) {
       // A soap bubble around a new player.
@@ -711,9 +717,10 @@ export class Renderer {
     if (heat > 0.02 || v.blaze > 0) {
       const glow = this.underSprite();
       glow.position.set(x, y);
-      glow.scale.set((R * (1.5 + 0.5 * Math.max(heat, v.blaze))) / DISC_HALF);
+      // A blazing body glows far around it: a fireball is visible from across the screen.
+      glow.scale.set((R * (1.5 + Math.max(heat * 0.5, v.blaze * 1.3))) / DISC_HALF);
       glow.tint = FLAME_MID;
-      glow.alpha = 0.25 + 0.45 * Math.max(heat * 0.7, v.blaze);
+      glow.alpha = 0.25 + Math.max(heat * 0.32, v.blaze * 0.6);
     }
     const g = this.bodies;
     const time = this.time + v.phase;
@@ -724,7 +731,7 @@ export class Renderer {
       const dy = speed > 30 ? p.vy / speed : p.facingY;
       drawBlaze(g, x, y, R, dx, dy, time, v.blaze);
       // Sparks fly off behind it.
-      if (this.camera.circleVisible(x, y, R * 3) && Math.random() < dt * 40) {
+      if (this.camera.circleVisible(x, y, R * 3) && Math.random() < dt * 70) {
         const side = (Math.random() - 0.5) * R * 1.4;
         const back = 120 + Math.random() * 160;
         this.effects.spark(

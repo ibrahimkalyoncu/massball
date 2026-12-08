@@ -11,6 +11,8 @@ const DEFAULT_GAP = 0.04;
 /** At most this many sounds at a time; more only make noise (and cost battery). */
 const MAX_VOICES = 14;
 const MASTER_VOLUME = 1.5;
+/** Volume of the fire loop at full flame (before the master volume). */
+const FIRE_VOLUME = 0.2;
 
 function load(key: string): string | null {
   try {
@@ -49,6 +51,9 @@ export class Sound {
   /** End times of the sounds that play now (audio clock). */
   private readonly voices: number[] = [];
   private hidden = false;
+  /** The gain of the fire loop (made at the first flame), and the loop level now. */
+  private fireGain: GainNode | null = null;
+  private fireLevel = 0;
 
   constructor() {
     this.soundOn = load(SOUND_KEY) !== 'off';
@@ -97,6 +102,55 @@ export class Sound {
       this.lastPlayed.set(s.cue, now);
       voices.push(now + this.voice(s.cue, now + 0.005, s.volume, s.pitch));
     }
+  }
+
+  /**
+   * The flame of the local player, every frame: a roar that moves while it
+   * blazes (`blaze` 0..1) and crackle while it blazes or burns (`burn` 0..1).
+   * 0 for both fades the loop out.
+   */
+  setFire(blaze: number, burn: number, dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.soundOn || this.hidden) return;
+    const level = Math.max(blaze, burn * 0.5);
+    if (level <= 0 && this.fireLevel <= 0) return;
+    const gain = this.fireGain ?? this.startFireLoop(ctx);
+    if (!gain) return;
+    if (level !== this.fireLevel) {
+      gain.gain.setTargetAtTime(level * FIRE_VOLUME, ctx.currentTime, level > this.fireLevel ? 0.06 : 0.18);
+      this.fireLevel = level;
+    }
+    // Crackle: random clicks, more of them in a full flame.
+    const rate = 12 * blaze + 9 * burn;
+    if (Math.random() < rate * dt) {
+      this.crackle(ctx.currentTime + 0.01, Math.random() < 0.3 ? 2 : 1, 0.05, 0.16 * Math.max(blaze, burn), 2000 + Math.random() * 2200);
+    }
+  }
+
+  /** A looped noise through a lowpass that a slow wave moves: the roar of a flame. Silent until setFire raises it. */
+  private startFireLoop(ctx: AudioContext): GainNode | null {
+    const master = this.master;
+    const buffer = this.noiseBuffer;
+    if (!master || !buffer) return null;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 950;
+    filter.Q.value = 0.8;
+    const wave = ctx.createOscillator();
+    wave.frequency.value = 3.1;
+    const depth = ctx.createGain();
+    depth.gain.value = 380;
+    wave.connect(depth).connect(filter.frequency);
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(filter).connect(gain).connect(master);
+    src.start();
+    wave.start();
+    this.fireGain = gain;
+    return gain;
   }
 
   /** The first gesture makes the audio context; later gestures wake it up after the phone stopped it. */

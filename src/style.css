@@ -703,9 +703,63 @@ body {
     0 4px 10px rgba(0, 0, 0, 0.35);
 }
 
-.play.again {
+.play.again,
+.play.resume {
   width: 100%;
   margin-top: 8px;
+}
+
+/* ------------------------------------------------------------ pause menu */
+
+.pause-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.howto.leave {
+  border-color: rgba(255, 110, 110, 0.6);
+  color: #ff9a9a;
+}
+
+/* The pause button: two bars, top left, only while playing. The stats move to its right. */
+.menu-button {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  display: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: rgba(18, 10, 46, 0.55);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.menu-button span {
+  display: inline-block;
+  width: 5px;
+  height: 16px;
+  margin: 0 3px;
+  border-radius: 2px;
+  background: var(--ink);
+  vertical-align: middle;
+}
+
+.menu-button:active {
+  transform: translateY(2px);
+}
+
+#app[data-state='playing'] .menu-button {
+  display: block;
+}
+
+#app[data-state='playing'] .hud-stats {
+  left: calc(64px + var(--safe-left));
 }
 
 .howto {

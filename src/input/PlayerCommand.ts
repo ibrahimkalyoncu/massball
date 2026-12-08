@@ -20,3 +20,11 @@ export function createCommand(): PlayerCommand {
 export function clearOneShots(cmd: PlayerCommand): void {
   cmd.repulse = false;
 }
+
+/** No movement, no boost, no action (the player lets go of the controls). */
+export function clearCommand(cmd: PlayerCommand): void {
+  cmd.moveX = 0;
+  cmd.moveY = 0;
+  cmd.boost = false;
+  cmd.repulse = false;
+}

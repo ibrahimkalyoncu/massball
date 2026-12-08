@@ -22,6 +22,7 @@ interface Variant {
 const VARIANTS: Variant[] = [
   { label: 'current', edit: () => {} },
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
+  { label: 'no-shatter', edit: (c) => (c.shatter.enabled = false) },
   { label: 'no-levels', edit: (c) => (c.compression.enabled = false) },
   { label: 'deep-wells', edit: (c) => (c.gravity.predatorPullFullRatio = 0) },
   // Boost gets no help against gravity and no heat in a well (the rules before boost escape).

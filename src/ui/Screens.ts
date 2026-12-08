@@ -26,10 +26,12 @@ function isIosSafariBrowser(): boolean {
   return ios && !standalone;
 }
 
-/** Start menu (with the "How to play" button) and death screen (DOM overlays). */
+/** Start menu (with the "How to play" button), pause menu and death screen (DOM overlays). */
 export class Screens {
   private readonly start: HTMLElement;
   private readonly death: HTMLElement;
+  private readonly pause: HTMLElement;
+  private readonly menuButton: HTMLButtonElement;
   private readonly nameInput: HTMLInputElement;
   private readonly playButton: HTMLButtonElement;
   private readonly statusEl: HTMLElement;
@@ -40,6 +42,9 @@ export class Screens {
   private onMenu: (() => void) | null = null;
   private onSound: (() => void) | null = null;
   private onVibrate: (() => void) | null = null;
+  private onPause: (() => void) | null = null;
+  private onResume: (() => void) | null = null;
+  private onLeave: (() => void) | null = null;
   private online = false;
   private busy = false;
 
@@ -77,7 +82,26 @@ export class Screens {
       </div>`;
     this.death = document.createElement('div');
     this.death.className = 'screen death-screen hidden';
-    parent.append(this.start, this.death);
+    this.pause = document.createElement('div');
+    this.pause.className = 'screen pause-screen hidden';
+    this.pause.innerHTML = `
+      <div class="panel">
+        <h2 class="pause-title">Paused</h2>
+        <p class="pause-note" hidden>Online play goes on while this menu is open. Your slime stops steering.</p>
+        <button class="play resume" type="button">Resume</button>
+        <div class="start-buttons">
+          <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
+          <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
+          <button class="howto leave" type="button">Leave game</button>
+        </div>
+      </div>`;
+    // The pause button of the game (top left, only while playing).
+    this.menuButton = document.createElement('button');
+    this.menuButton.className = 'menu-button';
+    this.menuButton.type = 'button';
+    this.menuButton.setAttribute('aria-label', 'Menu');
+    this.menuButton.innerHTML = '<span></span><span></span>';
+    parent.append(this.start, this.death, this.pause, this.menuButton);
 
     const input = this.start.querySelector<HTMLInputElement>('.name');
     const form = this.start.querySelector<HTMLFormElement>('.play-form');
@@ -99,8 +123,33 @@ export class Screens {
     this.start.querySelector('.learn')?.addEventListener('click', () => this.onTutorial?.());
     this.start.querySelector('.levels')?.addEventListener('click', () => this.onLevels?.());
     this.start.querySelector('.mode')?.addEventListener('click', () => this.onMode?.());
-    this.start.querySelector('.sound')?.addEventListener('click', () => this.onSound?.());
-    this.start.querySelector('.vibrate')?.addEventListener('click', () => this.onVibrate?.());
+    for (const panel of [this.start, this.pause]) {
+      panel.querySelector('.sound')?.addEventListener('click', () => this.onSound?.());
+      panel.querySelector('.vibrate')?.addEventListener('click', () => this.onVibrate?.());
+    }
+    this.menuButton.addEventListener('click', () => this.onPause?.());
+    this.pause.querySelector('.resume')?.addEventListener('click', () => this.onResume?.());
+    this.pause.querySelector('.leave')?.addEventListener('click', () => this.onLeave?.());
+  }
+
+  /** The pause button, and Resume and Leave game in the pause menu. */
+  setPauseHandlers(pause: () => void, resume: () => void, leave: () => void): void {
+    this.onPause = pause;
+    this.onResume = resume;
+    this.onLeave = leave;
+  }
+
+  /** The pause menu. Online, the game does not stop, and the menu says so. */
+  showPause(online: boolean): void {
+    const title = this.pause.querySelector('.pause-title');
+    if (title) title.textContent = online ? 'Menu' : 'Paused';
+    const note = this.pause.querySelector<HTMLElement>('.pause-note');
+    if (note) note.hidden = !online;
+    this.pause.classList.remove('hidden');
+  }
+
+  hidePause(): void {
+    this.pause.classList.add('hidden');
   }
 
   setSoundHandler(handler: () => void): void {
@@ -110,8 +159,7 @@ export class Screens {
   /** Shows the vibration switch (only on devices that can vibrate). */
   setVibrateHandler(handler: () => void): void {
     this.onVibrate = handler;
-    const button = this.start.querySelector<HTMLButtonElement>('.vibrate');
-    if (button) button.hidden = false;
+    for (const button of this.allOf('.vibrate')) button.hidden = false;
   }
 
   /** Shows the state of the sound and vibration switches. */
@@ -121,10 +169,15 @@ export class Screens {
   }
 
   private setSwitch(selector: string, label: string, on: boolean): void {
-    const button = this.start.querySelector<HTMLButtonElement>(selector);
-    if (!button) return;
-    button.textContent = `${label}: ${on ? 'On' : 'Off'}`;
-    button.setAttribute('aria-pressed', String(on));
+    for (const button of this.allOf(selector)) {
+      button.textContent = `${label}: ${on ? 'On' : 'Off'}`;
+      button.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  /** The buttons of the start screen and the pause menu that match `selector`. */
+  private allOf(selector: string): HTMLButtonElement[] {
+    return [this.start, this.pause].flatMap((panel) => [...panel.querySelectorAll<HTMLButtonElement>(selector)]);
   }
 
   setLevelsHandler(handler: () => void): void {
@@ -209,6 +262,7 @@ export class Screens {
   hideAll(): void {
     this.start.classList.add('hidden');
     this.death.classList.add('hidden');
+    this.pause.classList.add('hidden');
   }
 
   showDeath(info: DeathInfo): void {
