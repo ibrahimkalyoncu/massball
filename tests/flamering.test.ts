@@ -46,18 +46,31 @@ describe('flame ring geometry', () => {
     const trail: number[] = [];
     for (let i = 0; i < path.length; i += 2) trail.push(path[i], path[i + 1], i);
     const out: number[] = [];
-    expect(findLoop(trail, 1000, out)).toBe(true);
+    expect(findLoop(trail, 1000, 0, out)).toBe(true);
     // Crossing (100, 0), then the corners (200, 0), (200, 200), (100, 200).
     expect(out).toEqual([100, 0, 200, 0, 200, 200, 100, 200]);
     expect(Math.abs(polygonArea(out))).toBeCloseTo(20000);
     // Too small a loop does not count.
-    expect(findLoop(trail, 30000, out)).toBe(false);
+    expect(findLoop(trail, 30000, 0, out)).toBe(false);
+  });
+
+  it('closes the loop on a near miss within reach, not farther', () => {
+    // The path comes back to 40 units below its first segment without crossing it.
+    const path = [0, 0, 100, 0, 200, 0, 200, 200, 100, 200, 100, 40];
+    const trail: number[] = [];
+    for (let i = 0; i < path.length; i += 2) trail.push(path[i], path[i + 1], i);
+    const out: number[] = [];
+    expect(findLoop(trail, 1000, 0, out)).toBe(false);
+    expect(findLoop(trail, 1000, 30, out)).toBe(false);
+    expect(findLoop(trail, 1000, 45, out)).toBe(true);
+    // From the closest point (100, 0) along the trail to the newest point.
+    expect(out).toEqual([100, 0, 200, 0, 200, 200, 100, 200, 100, 40]);
   });
 
   it('finds no loop on a path that does not cross itself', () => {
     const trail: number[] = [];
     for (let i = 0; i < 20; i++) trail.push(i * 30, Math.sin(i) * 40, i);
-    expect(findLoop(trail, 10, [])).toBe(false);
+    expect(findLoop(trail, 10, 0, [])).toBe(false);
   });
 
   it('tells inside from outside', () => {

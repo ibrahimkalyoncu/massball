@@ -53,7 +53,7 @@ export function updateFlameRings(world: World, dt: number): void {
       if (dx * dx + dy * dy < step2) continue;
     }
     trail.push(p.x, p.y, now);
-    if (findLoop(trail, Math.PI * ring.minRadius * ring.minRadius, polygon)) {
+    if (findLoop(trail, Math.PI * ring.minRadius * ring.minRadius, p.radius + ring.closeReach, polygon)) {
       trail.length = 0;
       p.ringCooldown = ring.cooldown;
       explodeFlameRing(world, p, polygon);
@@ -63,11 +63,13 @@ export function updateFlameRings(world: World, dt: number): void {
 
 /**
  * Checks the newest segment of `trail` (x, y, time triples) against the older
- * segments. On a crossing that closes a loop with at least `minArea`, writes
- * the loop into `out` (x, y pairs: the crossing point, then the trail points
- * after it) and returns true. The newest loop that is big enough wins.
+ * segments. The loop closes where the newest segment crosses an older one, or
+ * where its end passes within `reach` of an older one (a near miss counts).
+ * When the loop holds at least `minArea`, writes it into `out` (x, y pairs:
+ * the closing point on the old segment, then the trail points after it) and
+ * returns true. The newest loop that is big enough wins.
  */
-export function findLoop(trail: readonly number[], minArea: number, out: number[]): boolean {
+export function findLoop(trail: readonly number[], minArea: number, reach: number, out: number[]): boolean {
   const m = trail.length / 3;
   if (m < 4) return false;
   const ax = trail[(m - 2) * 3];
@@ -76,6 +78,7 @@ export function findLoop(trail: readonly number[], minArea: number, out: number[
   const by = trail[(m - 1) * 3 + 1];
   const rx = bx - ax;
   const ry = by - ay;
+  const reach2 = reach > 0 ? reach * reach : -1;
   // Segment i joins points i and i + 1; segment m - 3 touches the newest one at point m - 2.
   for (let i = m - 4; i >= 0; i--) {
     const cx = trail[i * 3];
@@ -83,15 +86,26 @@ export function findLoop(trail: readonly number[], minArea: number, out: number[
     const sx = trail[(i + 1) * 3] - cx;
     const sy = trail[(i + 1) * 3 + 1] - cy;
     const denom = rx * sy - ry * sx;
-    if (Math.abs(denom) < 1e-9) continue;
     const qx = cx - ax;
     const qy = cy - ay;
-    const t = (qx * sy - qy * sx) / denom;
-    const u = (qx * ry - qy * rx) / denom;
-    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    const t = Math.abs(denom) < 1e-9 ? -1 : (qx * sy - qy * sx) / denom;
+    const u = Math.abs(denom) < 1e-9 ? -1 : (qx * ry - qy * rx) / denom;
+    let last: number;
     out.length = 0;
-    out.push(ax + rx * t, ay + ry * t);
-    for (let k = i + 1; k <= m - 2; k++) out.push(trail[k * 3], trail[k * 3 + 1]);
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+      out.push(ax + rx * t, ay + ry * t);
+      last = m - 2;
+    } else {
+      // Near miss: the closest point of segment i to the newest point.
+      const len2 = sx * sx + sy * sy;
+      const k = len2 > 1e-9 ? Math.max(0, Math.min(1, ((bx - cx) * sx + (by - cy) * sy) / len2)) : 0;
+      const px = cx + sx * k;
+      const py = cy + sy * k;
+      if ((bx - px) * (bx - px) + (by - py) * (by - py) > reach2) continue;
+      out.push(px, py);
+      last = m - 1;
+    }
+    for (let k = i + 1; k <= last; k++) out.push(trail[k * 3], trail[k * 3 + 1]);
     if (Math.abs(polygonArea(out)) >= minArea) return true;
   }
   return false;

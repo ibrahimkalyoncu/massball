@@ -411,6 +411,11 @@ export interface GameConfig {
       pointStep: number;
       /** The loop must hold at least the area of a circle with this radius. */
       minRadius: number;
+      /**
+       * A near miss closes the loop too: the player passes within its body
+       * radius plus this distance of its trail. 0 or less: only a crossing.
+       */
+      closeReach: number;
       /** Speed (units/s) the blast gives the bodies inside, outward from the center. */
       blastSpeed: number;
       /** Share of its mass a heavier player inside the loop loses at once. */
@@ -657,9 +662,10 @@ export function createConfig(): GameConfig {
       dustMass: 20,
       ring: {
         enabled: true,
-        trailTime: 2,
+        trailTime: 3,
         pointStep: 12,
         minRadius: 55,
+        closeReach: 30,
         blastSpeed: 650,
         heavyShare: 0.25,
         cooldown: 4,

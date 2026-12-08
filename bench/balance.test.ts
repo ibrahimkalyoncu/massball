@@ -23,6 +23,14 @@ const VARIANTS: Variant[] = [
   { label: 'current', edit: () => {} },
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
   { label: 'no-ring', edit: (c) => (c.fire.ring.enabled = false) },
+  // The first flame ring trial: a 2 s trail, and only a crossing closes the loop.
+  {
+    label: 'ring-strict',
+    edit: (c) => {
+      c.fire.ring.trailTime = 2;
+      c.fire.ring.closeReach = -1000;
+    },
+  },
   { label: 'no-shatter', edit: (c) => (c.shatter.enabled = false) },
   { label: 'no-levels', edit: (c) => (c.compression.enabled = false) },
   { label: 'deep-wells', edit: (c) => (c.gravity.predatorPullFullRatio = 0) },
@@ -59,7 +67,9 @@ const VARIANTS: Variant[] = [
   },
 ];
 
-const SEEDS = [1, 2, 3];
+const SEED_ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env?.BALANCE_SEEDS;
+/** BALANCE_SEEDS=8 runs seeds 1..8. */
+const SEEDS = Array.from({ length: Number(SEED_ENV) || 3 }, (_, i) => i + 1);
 const SECONDS = 300;
 const GROWN = 400;
 
