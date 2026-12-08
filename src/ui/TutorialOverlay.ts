@@ -1,5 +1,6 @@
 import type { Camera } from '../rendering/Camera';
 import { TUTORIAL_STEPS, type TutorialScript, type TutorialStep } from '../tutorial/TutorialScript';
+import { onTap } from './tap';
 
 interface Lesson {
   title: string;
@@ -124,8 +125,8 @@ export class TutorialOverlay {
     this.marker = q('.tut-marker');
     this.arrow = q('.tut-arrow');
     this.final = q('.tut-final');
-    q('.tut-skip').addEventListener('click', () => this.onSkip?.());
-    q('.tut-play').addEventListener('click', () => this.onDone?.());
+    onTap(q('.tut-skip'), () => this.onSkip?.());
+    onTap(q('.tut-play'), () => this.onDone?.());
   }
 
   setHandlers(onSkip: () => void, onDone: () => void): void {

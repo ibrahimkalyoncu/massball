@@ -3,6 +3,7 @@ import { isNativeApp } from '../core/Platform';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
+import { onTap } from './tap';
 
 export type { DeathInfo } from '../networking/Protocol';
 
@@ -67,7 +68,7 @@ export class Screens {
         <p class="dedication">For my kids Adriano &amp; Zehra<svg class="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.1 14.4 0 10.7 0 6.2 0 2.7 2.7 0 6.2 0c2 0 3.9.9 5.8 2.6C13.9.9 15.8 0 17.8 0 21.3 0 24 2.7 24 6.2c0 4.5-4.1 8.2-10.3 13.8L12 21.6z"/></svg></p>
         <form class="play-form">
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
-          <button class="play" type="submit">Play</button>
+          <button class="play" type="button">Play</button>
         </form>
         <p class="online-status" hidden></p>
         <div class="start-buttons">
@@ -119,18 +120,26 @@ export class Screens {
     }
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.play();
+      if (!this.busy) this.play();
     });
-    this.start.querySelector('.learn')?.addEventListener('click', () => this.onTutorial?.());
-    this.start.querySelector('.levels')?.addEventListener('click', () => this.onLevels?.());
-    this.start.querySelector('.mode')?.addEventListener('click', () => this.onMode?.());
+    // Enter in the name field submits the form; a tap on Play comes through onTap.
+    onTap(playButton, () => this.play());
+    this.tap(this.start, '.learn', () => this.onTutorial?.());
+    this.tap(this.start, '.levels', () => this.onLevels?.());
+    this.tap(this.start, '.mode', () => this.onMode?.());
     for (const panel of [this.start, this.pause]) {
-      panel.querySelector('.sound')?.addEventListener('click', () => this.onSound?.());
-      panel.querySelector('.vibrate')?.addEventListener('click', () => this.onVibrate?.());
+      this.tap(panel, '.sound', () => this.onSound?.());
+      this.tap(panel, '.vibrate', () => this.onVibrate?.());
     }
-    this.menuButton.addEventListener('click', () => this.onPause?.());
-    this.pause.querySelector('.resume')?.addEventListener('click', () => this.onResume?.());
-    this.pause.querySelector('.leave')?.addEventListener('click', () => this.onLeave?.());
+    onTap(this.menuButton, () => this.onPause?.());
+    this.tap(this.pause, '.resume', () => this.onResume?.());
+    this.tap(this.pause, '.leave', () => this.onLeave?.());
+  }
+
+  /** `onTap` for the element of `root` that matches `selector`. */
+  private tap(root: HTMLElement, selector: string, handler: () => void): void {
+    const el = root.querySelector<HTMLElement>(selector);
+    if (el) onTap(el, handler);
   }
 
   /** The pause button, and Resume and Leave game in the pause menu. */
@@ -280,8 +289,8 @@ export class Screens {
         <button class="play again" type="button">Play again</button>
         ${this.onMenu ? '<div class="start-buttons"><button class="howto menu" type="button">Menu</button></div>' : ''}
       </div>`;
-    this.death.querySelector('.again')?.addEventListener('click', () => this.play());
-    this.death.querySelector('.menu')?.addEventListener('click', () => this.onMenu?.());
+    this.tap(this.death, '.again', () => this.play());
+    this.tap(this.death, '.menu', () => this.onMenu?.());
     this.start.classList.add('hidden');
     this.death.classList.remove('hidden');
   }
