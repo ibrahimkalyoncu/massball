@@ -61,7 +61,7 @@ const SHATTER_COLOR = 0xff4d6d;
 /** The puff when a flame goes out. */
 const SMOKE_COLOR = 0x9a8fb5;
 /** Depth of the bite mark, in body radii. */
-const BITE_DEPTH = 0.42;
+const BITE_DEPTH = 0.5;
 const BADGE_RING = 0x1c1440;
 /** Half size (pixels) of the soft disc texture under the bodies. */
 const DISC_HALF = 64;

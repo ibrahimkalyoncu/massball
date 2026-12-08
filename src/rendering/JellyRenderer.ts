@@ -41,12 +41,12 @@ const TAIL_SHARPNESS = 26;
 const POD_SHARPNESS = 7;
 
 /** Bite mark: seconds it stays, then seconds until the goo has flowed back. */
-const BITE_HOLD = 0.3;
+const BITE_HOLD = 0.4;
 const BITE_HEAL = 0.9;
 /** Radius of the bite (the round mouth that cut it), in body radii. */
-const BITE_MOUTH = 0.65;
+const BITE_MOUTH = 0.7;
 /** Tooth marks along the cut edge: depth in body radii, and scallops per side of the middle. */
-const TOOTH_DEPTH = 0.075;
+const TOOTH_DEPTH = 0.09;
 const TOOTH_SCALLOPS = 2;
 /** Samples along each outline curve that the bite cuts (the tooth marks need them). */
 const BITE_SAMPLES = 6;
