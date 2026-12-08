@@ -41,9 +41,11 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
+/* --app-height: set only in the iPhone home-screen app when iOS keeps the page too short (Platform.ts). */
 body {
   position: fixed;
   inset: 0;
+  height: var(--app-height, auto);
 }
 
 #app,
@@ -574,6 +576,7 @@ body {
   width: min(430px, 100%);
   max-height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 20px 22px;
   border-radius: 28px;
   border: 3px solid rgba(255, 255, 255, 0.14);
@@ -1090,6 +1093,7 @@ body {
   display: none;
   position: fixed;
   inset: 0;
+  height: var(--app-height, auto);
   z-index: 10;
   flex-direction: column;
   align-items: center;

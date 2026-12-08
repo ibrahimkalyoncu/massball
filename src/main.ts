@@ -1,8 +1,14 @@
 import './style.css';
 import { Game } from './core/Game';
-import { isNativeApp } from './core/Platform';
+import { fixIosHomeScreenHeight, isNativeApp } from './core/Platform';
 import { readUrlOptions } from './core/UrlOptions';
 import { registerServiceWorker } from './pwa/registerSW';
+
+/** True for a touch in a menu panel that is too tall for the screen: that panel can scroll. */
+function inScrollablePanel(target: EventTarget | null): boolean {
+  const panel = target instanceof Element ? target.closest('.panel') : null;
+  return panel !== null && panel.scrollHeight > panel.clientHeight;
+}
 
 /** Stops page scrolling, pinch zoom, double-tap zoom and the iOS callout. */
 function preventBrowserGestures(): void {
@@ -13,7 +19,7 @@ function preventBrowserGestures(): void {
   document.addEventListener(
     'touchmove',
     (e) => {
-      if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      if (!(e.target instanceof HTMLInputElement) && !inScrollablePanel(e.target)) e.preventDefault();
     },
     { passive: false },
   );
@@ -24,6 +30,7 @@ function preventBrowserGestures(): void {
 
 async function main(): Promise<void> {
   preventBrowserGestures();
+  fixIosHomeScreenHeight();
   const root = document.getElementById('app');
   if (!root) throw new Error('#app is missing');
   const game = new Game(root, readUrlOptions(window.location.search));
