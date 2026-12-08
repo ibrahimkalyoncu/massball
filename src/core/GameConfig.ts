@@ -411,7 +411,8 @@ export interface GameConfig {
      * Flame ring: a blazing player leaves a flame trail. When it crosses its
      * own trail, the closed loop explodes: the food inside flies out, big
      * objects break, a lighter player inside breaks into pieces (it dies) and
-     * a heavier player inside loses `heavyShare` of its mass and burns.
+     * a heavier player inside loses `heavyShare` of its mass and burns. The
+     * pieces of the players fly to the owner of the ring.
      */
     ring: {
       enabled: boolean;
@@ -430,6 +431,15 @@ export interface GameConfig {
       blastSpeed: number;
       /** Share of its mass a heavier player inside the loop loses at once. */
       heavyShare: number;
+      /** The pieces of the players inside pop out at this share of `blastSpeed`. */
+      piecePop: number;
+      /** Then they fly to the owner of the ring: after `seekDelay` s, at full steering `seekRamp` s later, for at most `seekTime` s. */
+      seekDelay: number;
+      seekRamp: number;
+      seekTime: number;
+      /** Top speed (units/s, relative to the owner) and steering rate (1/s) of the pieces that fly to the owner. */
+      seekSpeed: number;
+      seekSteer: number;
       /** Seconds after a ring before the player leaves a trail again. */
       cooldown: number;
     };
@@ -680,7 +690,13 @@ export function createConfig(): GameConfig {
         minRadius: 55,
         closeReach: 30,
         blastSpeed: 650,
-        heavyShare: 0.25,
+        heavyShare: 0.35,
+        piecePop: 0.45,
+        seekDelay: 0.25,
+        seekRamp: 0.4,
+        seekTime: 4,
+        seekSpeed: 1200,
+        seekSteer: 7,
         cooldown: 4,
       },
     },

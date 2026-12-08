@@ -100,24 +100,32 @@ export function applyFireContacts(world: World): void {
 /**
  * Sets player `t` on fire (`s` did it, at the point x, y) and breaks `share`
  * of its mass off as pieces that fly toward (nx, ny) at about `flight`.
+ * `seekId` >= 0: the pieces then fly to that player (flame ring). `burn`
+ * false: only the pieces break off, the player does not catch fire.
  */
-export function ignite(world: World, s: Player, t: Player, x: number, y: number, share: number, nx: number, ny: number, flight: number): void {
+export function ignite(world: World, s: Player, t: Player, x: number, y: number, share: number, nx: number, ny: number, flight: number, seekId = -1, burn = true): void {
   const f = world.config.fire;
-  t.burnTimer = f.burnTime;
-  world.events.push({ type: 'burn', playerId: s.id, targetId: t.id, x, y });
+  if (burn) {
+    t.burnTimer = f.burnTime;
+    world.events.push({ type: 'burn', playerId: s.id, targetId: t.id, x, y });
+  }
   const broken = Math.min(t.mass * share, t.mass - world.config.mass.min);
   if (broken <= 0) return;
   t.mass -= broken;
   refreshPlayerDerived(world, t);
-  const dust = scatterPieces(world, t, broken, nx, ny, 1.4, 1, flight);
+  const dust = scatterPieces(world, t, broken, nx, ny, 1.4, 1, flight, seekId);
   world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x, y, nx, ny, mass: broken, dust, killed: false, color: t.color });
 }
 
-/** The whole lighter player `t` breaks into pieces that fly mostly toward (nx, ny): it dies. `s` killed it. */
-export function crashKill(world: World, s: Player, t: Player, nx: number, ny: number, flight: number): void {
+/**
+ * The whole lighter player `t` breaks into pieces that fly mostly toward
+ * (nx, ny): it dies. `s` killed it. `seekId` >= 0: the pieces then fly to
+ * that player (flame ring).
+ */
+export function crashKill(world: World, s: Player, t: Player, nx: number, ny: number, flight: number, seekId = -1): void {
   const f = world.config.fire;
   const mass = t.mass;
-  const dust = scatterPieces(world, t, mass, nx, ny, 2.4, f.crashMinPieces, flight);
+  const dust = scatterPieces(world, t, mass, nx, ny, 2.4, f.crashMinPieces, flight, seekId);
   world.events.push({ type: 'crash', playerId: s.id, targetId: t.id, x: t.x, y: t.y, nx, ny, mass, dust, killed: true, color: t.color });
   world.removeEntity(t);
   world.onPlayerKilled(t, s, 'crashed');
@@ -127,9 +135,10 @@ export function crashKill(world: World, s: Player, t: Player, nx: number, ny: nu
  * Breaks `mass` off player `t` as pieces that fly toward (nx, ny) (spread
  * `spread` rad to each side) at about `flight`. Pieces lighter than
  * `fire.dustMass` burn away instead: their mass goes to the arena pool.
- * Returns the burned (dust) mass.
+ * `seekId` >= 0: the pieces fly to that player after the blast
+ * (FlameRingSystem.updateRingPieces). Returns the burned (dust) mass.
  */
-function scatterPieces(world: World, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number, flight: number): number {
+function scatterPieces(world: World, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number, flight: number, seekId = -1): number {
   const cfg = world.config;
   const f = cfg.fire;
   const pieces = Math.max(fewest, Math.min(f.crashMaxPieces, Math.round(mass / f.crashPieceMass)));
@@ -147,7 +156,12 @@ function scatterPieces(world: World, t: Player, mass: number, nx: number, ny: nu
     const dy = Math.sin(a);
     const v = flight * rng.range(0.6, 1.2);
     const dist = t.radius * 0.6 + r;
-    world.spawnDroplet(t.x + dx * dist, t.y + dy * dist, t.vx + dx * v, t.vy + dy * v, each, t.id, f.emberImmune, t.color);
+    const n = world.spawnDroplet(t.x + dx * dist, t.y + dy * dist, t.vx + dx * v, t.vy + dy * v, each, t.id, f.emberImmune, t.color);
+    if (seekId >= 0) {
+      n.seekId = seekId;
+      n.seekUntil = world.time + f.ring.seekTime;
+      world.ringPieces.push(n);
+    }
   }
   return 0;
 }

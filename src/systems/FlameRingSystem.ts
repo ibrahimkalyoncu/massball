@@ -16,9 +16,11 @@ import { crashKill, ignite } from './FireSystem';
  *  - a lighter player inside (one the owner could absorb) breaks into pieces
  *    and dies, like a fireball hit,
  *  - a heavier player inside loses `heavyShare` of its mass as pieces and
- *    burns.
- * The same protections as for a fireball hit apply (spawn, shield, a blazing
- * body, burn immunity). After a ring the trail starts again only after
+ *    burns (a burn-immune one only loses the pieces).
+ * The pieces of the players pop out, then fly to the player that made the
+ * ring (`seek*`), so it collects them. The same protections as for a
+ * fireball hit apply (spawn, shield, a blazing body). After a ring the trail
+ * starts again only after
  * `cooldown` s. A loop must hold at least the area of a circle with radius
  * `minRadius`, so a tight wobble does not explode.
  */
@@ -214,12 +216,53 @@ export function explodeFlameRing(world: World, s: Player, poly: readonly number[
     }
     const t = e as Player;
     if (t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0)) continue;
+    // The pieces only pop out, then they fly to the owner of the ring.
+    const pop = flight * ring.piecePop;
     if (s.mass >= t.mass * ratio) {
-      if (!t.absorbProtected) crashKill(world, s, t, nx, ny, flight);
-    } else if (t.burnImmune <= 0) {
-      ignite(world, s, t, t.x, t.y, ring.heavyShare, nx, ny, flight);
+      if (!t.absorbProtected) crashKill(world, s, t, nx, ny, pop, s.id);
+    } else {
+      ignite(world, s, t, t.x, t.y, ring.heavyShare, nx, ny, pop, s.id, t.burnImmune <= 0);
     }
   }
+}
+
+/**
+ * Flame ring pieces fly to the player that made the ring: after `seekDelay`
+ * s they steer to it (full strength after `seekRamp` s more), until it
+ * catches them, it dies, or `seekTime` ends; then they are plain food.
+ * Anyone heavy enough can still eat them on the way. Runs before integration
+ * (it only adds forces).
+ */
+export function updateRingPieces(world: World): void {
+  const list = world.ringPieces;
+  if (list.length === 0) return;
+  const ring = world.config.fire.ring;
+  const now = world.time;
+  let kept = 0;
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i];
+    if (!n.alive || n.seekId < 0) continue;
+    const s = world.getPlayer(n.seekId);
+    if (!s || !s.alive || now >= n.seekUntil) {
+      n.seekId = -1;
+      continue;
+    }
+    list[kept++] = n;
+    const age = now - n.bornAt - ring.seekDelay;
+    if (age <= 0) continue;
+    const k = Math.min(1, age / ring.seekRamp);
+    let dx = s.x - n.x;
+    let dy = s.y - n.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    dx /= d;
+    dy /= d;
+    // Seek the owner of the ring; slower close to it, so a piece does not fly through it.
+    const speed = Math.min(ring.seekSpeed, 80 + d * 4);
+    const steer = ring.seekSteer * k;
+    n.fx += (s.vx + dx * speed - n.vx) * steer * n.mass;
+    n.fy += (s.vy + dy * speed - n.vy) * steer * n.mass;
+  }
+  list.length = kept;
 }
 
 /** A natural object in a flame ring breaks into food pieces that fly toward (nx, ny). */

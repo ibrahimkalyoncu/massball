@@ -27,6 +27,15 @@ const VARIANTS: Variant[] = [
   { label: 'no-bite', edit: (c) => (c.absorption.biteShare = 0) },
   { label: 'bite-0.3', edit: (c) => (c.absorption.biteShare = 0.3) },
   { label: 'bite-0.5', edit: (c) => (c.absorption.biteShare = 0.5) },
+  // Ring pieces as before: 25% breaks off and the pieces fly away from the ring (not to its owner).
+  {
+    label: 'ring-no-seek',
+    edit: (c) => {
+      c.fire.ring.heavyShare = 0.25;
+      c.fire.ring.piecePop = 1;
+      c.fire.ring.seekTime = 0;
+    },
+  },
   // The first flame ring trial: a 2 s trail, and only a crossing closes the loop.
   {
     label: 'ring-strict',

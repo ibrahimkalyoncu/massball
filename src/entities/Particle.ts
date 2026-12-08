@@ -16,6 +16,9 @@ export class Neutral extends Entity {
   readonly phase: number;
   /** Simulation time when the object appeared (shatter pieces use it). */
   bornAt = 0;
+  /** Flame ring piece: the player it flies to (-1: none), and the time when it stops. */
+  seekId = -1;
+  seekUntil = 0;
 
   constructor(id: number, mass: number, color: number, typeIndex: number, phase: number) {
     super(id, Kind.Neutral, mass, color);

@@ -12,7 +12,7 @@ import { applyAbilities, applyShields, updateTimers } from '../systems/CombatSys
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
 import { applyFireContacts, updateBurning, updateHeat } from '../systems/FireSystem';
-import { updateFlameRings } from '../systems/FlameRingSystem';
+import { updateFlameRings, updateRingPieces } from '../systems/FlameRingSystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
@@ -57,6 +57,8 @@ export class World {
    * It can hold removed or released pieces until ShatterSystem compacts it.
    */
   readonly fragments: Neutral[] = [];
+  /** Flame ring pieces that fly to the player that made the ring (FlameRingSystem). */
+  readonly ringPieces: Neutral[] = [];
   private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
 
   /** Stone items (StoneSystem). Empty until the arena is filled. */
@@ -116,11 +118,12 @@ export class World {
     accumulateGravity(this);
     if (prof) t = this.mark(prof, 'gravity', t);
 
-    // 5-6. Boost state, movement thrust, abilities, returning shatter pieces.
+    // 5-6. Boost state, movement thrust, abilities, returning shatter pieces and flame ring pieces.
     updateBoost(this, dt);
     applyMovementForces(this, dt);
     applyAbilities(this);
     updateFragments(this);
+    updateRingPieces(this);
     if (prof) t = this.mark(prof, 'movement', t);
 
     // 7. Integrate acceleration, velocity and position for everyone at once.

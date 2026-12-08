@@ -175,8 +175,9 @@ describe('flame ring', () => {
     expect(events.some((e) => e.type === 'burn' && e.targetId === heavy.id && e.playerId === s.id)).toBe(true);
   });
 
-  it('spares protected, blazing and burn-immune players and the owner', () => {
+  it('spares protected and blazing players and the owner; a burn-immune one loses pieces but does not burn', () => {
     const world = testWorld();
+    const ring = world.config.fire.ring;
     const s = world.createPlayer('s', true, 1000, CENTER, CENTER);
     const fresh = world.createPlayer('fresh', true, 300, CENTER - 100, CENTER);
     fresh.spawnProtection = 2;
@@ -190,8 +191,46 @@ describe('flame ring', () => {
     for (const p of [s, fresh, hot, immune]) expect(p.alive).toBe(true);
     expect(fresh.mass).toBe(300);
     expect(hot.mass).toBe(300);
-    expect(immune.mass).toBe(4000);
     expect(s.mass).toBe(1000);
+    expect(immune.mass).toBeCloseTo(4000 * (1 - ring.heavyShare), 6);
+    expect(immune.burnTimer).toBe(0);
+    expect(world.drainEvents().some((e) => e.type === 'burn')).toBe(false);
+  });
+
+  it('the pieces of the players inside fly to the owner of the ring, and it collects them', () => {
+    const world = testWorld();
+    const ring = world.config.fire.ring;
+    // The owner waits 450 units to the left of the ring; the heavy player is inside.
+    const s = world.createPlayer('s', true, 1000, CENTER - 450, CENTER);
+    const heavy = world.createPlayer('heavy', true, 3000, CENTER + 60, CENTER);
+    const total = world.totalMass();
+    explodeFlameRing(world, s, square(CENTER, CENTER, 200));
+    world.flush();
+    const broken = 3000 * ring.heavyShare;
+    const pieces = world.ringPieces.slice();
+    expect(pieces.length).toBeGreaterThanOrEqual(8);
+    for (const n of pieces) expect(n.seekId).toBe(s.id);
+    // The blast pushes them out first: away from the center (most of them to the right).
+    expect(pieces.filter((n) => n.vx - heavy.vx > 0).length).toBeGreaterThan(pieces.length / 2);
+    for (let i = 0; i < Math.round(2.5 / world.dt); i++) world.step();
+    // The owner caught nearly all of them; the heavy player got none back.
+    expect(s.mass - 1000).toBeGreaterThan(broken * 0.85);
+    expect(heavy.mass).toBeLessThan(3000 - broken * 0.95);
+    expect(world.totalMass()).toBeCloseTo(total, 3);
+  });
+
+  it('ring pieces become plain food when the owner dies', () => {
+    const world = testWorld();
+    const s = world.createPlayer('s', true, 1000, CENTER - 450, CENTER);
+    world.createPlayer('heavy', true, 3000, CENTER + 60, CENTER);
+    explodeFlameRing(world, s, square(CENTER, CENTER, 200));
+    world.flush();
+    const pieces = world.ringPieces.slice();
+    expect(pieces.length).toBeGreaterThan(0);
+    world.removeEntity(s);
+    world.step();
+    expect(world.ringPieces.length).toBe(0);
+    for (const n of pieces) expect(n.seekId).toBe(-1);
   });
 
   it('a ring flown around a lighter player kills it', () => {
