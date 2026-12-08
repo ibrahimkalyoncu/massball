@@ -16,9 +16,17 @@ function fragmentsOf(world: World, owner: Player): Neutral[] {
   );
 }
 
+/** The shatter rule is off in the game (GameConfig); these tests turn it on. */
+const shatterOn = (c: GameConfig): void => {
+  c.shatter.enabled = true;
+};
+
 /** A 1000-mass player absorbs a 300-mass player that rams it at `speed`. */
 function ram(speed: number, edit?: (cfg: GameConfig) => void) {
-  const world = testWorld(edit);
+  const world = testWorld((c) => {
+    shatterOn(c);
+    edit?.(c);
+  });
   const big = world.createPlayer('big', true, 1000, CENTER, CENTER);
   const small = world.createPlayer('small', true, 300, CENTER + 3, CENTER);
   small.vx = -speed;
@@ -32,7 +40,7 @@ function ram(speed: number, edit?: (cfg: GameConfig) => void) {
 
 describe('shatter fraction', () => {
   it('grows with the closing speed and with the prey mass, and has a limit', () => {
-    const cfg = testWorld().config;
+    const cfg = testWorld(shatterOn).config;
     expect(shatterFraction(1000, 300, 0, cfg)).toBe(0);
     const slow = shatterFraction(1000, 300, 100, cfg);
     const fast = shatterFraction(1000, 300, 300, cfg); // both below the limit
@@ -43,7 +51,7 @@ describe('shatter fraction', () => {
   });
 
   it('matches the formula 0.5 * Q / Q*', () => {
-    const cfg = testWorld().config;
+    const cfg = testWorld(shatterOn).config;
     const ma = 2000;
     const mb = 500;
     const v = 350;
@@ -72,7 +80,7 @@ describe('shatter and regroup', () => {
   });
 
   it('does not shatter on a gentle bite of a small player', () => {
-    const world = testWorld();
+    const world = testWorld(shatterOn);
     const big = world.createPlayer('big', true, 5000, CENTER, CENTER);
     world.createPlayer('small', true, 100, CENTER + 2, CENTER);
     world.step();
@@ -121,7 +129,7 @@ describe('shatter and regroup', () => {
   });
 
   it('cannot absorb players while it regroups', () => {
-    const world = testWorld();
+    const world = testWorld(shatterOn);
     const big = world.createPlayer('big', true, 2000, CENTER, CENTER);
     big.regroupTimer = 2;
     const small = world.createPlayer('small', true, 100, CENTER + 2, CENTER);

@@ -31,7 +31,7 @@ const LESSONS: Record<TutorialStep, Lesson> = {
     title: 'Absorb a lighter slime',
     task: ['Lighter slimes are food too. Catch Snack!', 'Lighter slimes are food too. Catch Snack!'],
     info: 'Absorbing a slime shatters you for 3 s. Your pieces fly back to you, but others can steal them.',
-    success: 'Got it!',
+    success: 'Got it! Its mass is yours now.',
   },
   escape: {
     title: 'Run from heavier slimes',
@@ -107,7 +107,7 @@ export class TutorialOverlay {
       <div class="screen tut-final hidden">
         <div class="panel">
           <h2>You are ready!</h2>
-          <p class="tagline">Absorb lighter slimes, run from red rings, catch fire to burn giants, push when you are in trouble. Grow, compress, collapse!</p>
+          <p class="tagline">Absorb lighter slimes, run from red rings, catch fire to burn giants, push when you are in trouble. Eat, grow, squish them all!</p>
           <button class="play tut-play" type="button">Play</button>
         </div>
       </div>`;

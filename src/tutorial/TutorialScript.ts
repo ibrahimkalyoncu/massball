@@ -274,10 +274,14 @@ export class TutorialScript {
     if (victim.id === this.snackId && killer.id === this.localId) {
       this.snackId = -1;
       if (this.step === 'absorb' && this.phase === 'task') {
-        // Absorbing a player shatters the absorber: explain it, wait for the regroup.
-        this.phase = 'info';
-        this.timer = INFO_TIME;
-        this.target = null;
+        if (this.world.config.shatter.enabled) {
+          // Absorbing a player shatters the absorber: explain it, wait for the regroup.
+          this.phase = 'info';
+          this.timer = INFO_TIME;
+          this.target = null;
+        } else {
+          this.succeed();
+        }
       }
       return;
     }

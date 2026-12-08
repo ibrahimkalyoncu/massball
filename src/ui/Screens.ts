@@ -56,7 +56,7 @@ export class Screens {
       ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
-      '<p class="help">Every player you absorb shatters you for 3 s, and others can steal your pieces. ' +
+      '<p class="help">Absorb lighter slimes to grow. ' +
       'Boost to top speed, or boost while a heavier player holds you, and you catch fire: nothing pulls or absorbs you, you break lighter players and burn bigger ones. A long boost costs more mass.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
@@ -64,7 +64,7 @@ export class Screens {
     this.start.innerHTML = `
       <div class="panel">
         <h1 class="title" aria-label="Massquishy">${title('MASSQUISHY')}</h1>
-        <p class="tagline">Gravity is your weapon. Grow, compress, collapse.</p>
+        <p class="tagline">Gravity is your weapon. Eat, grow, squish them all.</p>
         <p class="dedication">For my kids Adriano &amp; Zehra<svg class="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.1 14.4 0 10.7 0 6.2 0 2.7 2.7 0 6.2 0c2 0 3.9.9 5.8 2.6C13.9.9 15.8 0 17.8 0 21.3 0 24 2.7 24 6.2c0 4.5-4.1 8.2-10.3 13.8L12 21.6z"/></svg></p>
         <form class="play-form">
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />

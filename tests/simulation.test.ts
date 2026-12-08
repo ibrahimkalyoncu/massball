@@ -14,6 +14,8 @@ describe('full simulation with bots', () => {
       c.neutrals.types[1].count = 120;
       c.neutrals.types[2].count = 20;
       c.neutrals.types[3].count = 8;
+      // Off in the game for now; on here, so the shatter path keeps the mass too.
+      c.shatter.enabled = true;
     });
     const world = new World(cfg);
     populateArena(world);

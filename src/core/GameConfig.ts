@@ -556,7 +556,8 @@ export function createConfig(): GameConfig {
       dropletMass: 10,
     },
     shatter: {
-      enabled: true,
+      // Off: absorbing a player does not break the absorber. The code stays; only a code change turns it on.
+      enabled: false,
       criticalSpecificEnergy: 90000,
       maxFraction: 0.6,
       minBrokenMass: 15,

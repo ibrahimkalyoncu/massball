@@ -1,7 +1,7 @@
 {
   "name": "Massquishy",
   "short_name": "Massquishy",
-  "description": "A 2D arena game built on gravity, liquid bodies and mass compression.",
+  "description": "A 2D arena game built on gravity, liquid bodies and fire.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
