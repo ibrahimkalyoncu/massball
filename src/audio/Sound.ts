@@ -241,6 +241,18 @@ export class Sound {
           return 0.45;
         }
         return 0.3;
+      case 'bite':
+        // A wet chomp: a snap of noise and a short low gulp.
+        this.noise(at, 0.07, 0.45 * v, 'bandpass', 1800 * p, 600 * p, 1.4, 0.002);
+        this.tone(at + 0.03, 'sine', 240 * p, 90 * p, 0.18, 0.45 * v);
+        this.tone(at + 0.03, 'triangle', 380 * p, 150 * p, 0.14, 0.4 * v);
+        return 0.22;
+      case 'bitten':
+        // Torn: a rip of noise and a falling wobble, softer than the death sound.
+        this.noise(at, 0.18, 0.4 * v, 'bandpass', 2400, 500, 1.2, 0.003);
+        this.tone(at, 'triangle', 520, 180, 0.3, 0.42 * v);
+        this.tone(at + 0.08, 'sine', 300, 110, 0.28, 0.3 * v);
+        return 0.36;
       case 'death':
         this.tone(at, 'triangle', 440, 50, 0.95, 0.5 * v);
         this.tone(at, 'sine', 220, 38, 0.95, 0.32 * v);

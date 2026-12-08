@@ -353,6 +353,30 @@ export class Renderer {
           if (e.playerId === this.localId || e.targetId === this.localId) this.addShake(7);
           break;
         }
+        case 'bite': {
+          // A piece of the prey flies into the biter; the prey wobbles away.
+          const biter = world.getPlayer(e.playerId);
+          const target = world.getPlayer(e.targetId);
+          const pieceR = playerRadius(e.mass, 0, world.config) * 0.8;
+          if (biter) this.neutrals.addGhost(e.x + e.nx * pieceR, e.y + e.ny * pieceR, pieceR, e.color, biter.id);
+          const bv = this.visuals.get(e.playerId);
+          if (bv) {
+            bv.jelly.kick(e.nx, e.ny, 1.8, 2);
+            bv.jelly.pulse(0.7);
+            bv.eat = 0.8;
+          }
+          const tv = target ? this.visuals.get(target.id) : undefined;
+          if (tv) {
+            tv.jelly.kick(e.nx, e.ny, 3, 2);
+            tv.jelly.pulse(1.4);
+            tv.jelly.flash = Math.max(tv.jelly.flash, 0.7);
+          }
+          this.effects.burst(e.x, e.y, 18, 260, 5, e.color, 0.5);
+          this.effects.ring(e.x, e.y, 6, pieceR * 2.2, 0.35, 0xffffff, 3, 0.8);
+          if (e.targetId === this.localId) this.addShake(9);
+          else if (e.playerId === this.localId) this.addShake(4);
+          break;
+        }
         case 'crash': {
           // A fireball hit: pieces in the color of the hit player fly away
           // from the fireball; tiny pieces burn away in sparks.
@@ -694,8 +718,8 @@ export class Renderer {
       drawBlazeOver(g, x, y, R, fx, fy, this.time + v.phase, v.blaze);
     }
 
-    if (p.spawnProtection > 0) {
-      // A soap bubble around a new player.
+    if (p.spawnProtection > 0 || p.hitProtection > 0) {
+      // A soap bubble around a new player, and around a bitten one while nobody can absorb it.
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
       g.circle(x, y, R * 1.28)
         .fill({ color: 0xffffff, alpha: 0.08 + 0.05 * pulse })

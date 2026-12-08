@@ -6,6 +6,8 @@ export type Cue =
   | 'eat'
   | 'bigEat'
   | 'gulp'
+  | 'bite'
+  | 'bitten'
   | 'death'
   | 'boost'
   | 'fireOn'
@@ -44,6 +46,8 @@ export const OTHER_VOLUME = 0.3;
 /** Vibration of the local player's events: short for good news, longer for hits. */
 const HAPTICS: Partial<Record<Cue, number | number[]>> = {
   gulp: 35,
+  bite: 30,
+  bitten: [60, 40, 80],
   death: [70, 50, 140],
   fireOn: 20,
   burn: 25,
@@ -110,6 +114,11 @@ export class FeedbackPlanner {
           }
           break;
         }
+        case 'bite':
+          if (e.playerId === id && id >= 0) this.mine('bite', 1, jitter(1));
+          else if (e.targetId === id && id >= 0) this.mine('bitten', 1, 1);
+          else if (local.visible(e.x, e.y, 0)) this.other('bite', jitter(0.85));
+          break;
         case 'fire':
           if (e.playerId === id) this.mine(e.on ? 'fireOn' : 'fireOff', e.on ? 0.9 : 0.5, 1);
           else if (e.on && local.visible(e.x, e.y, 0)) this.other('fireOn', 1);

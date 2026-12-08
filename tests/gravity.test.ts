@@ -158,6 +158,8 @@ describe('gravity', () => {
       const world = testWorld((cfg) => {
         cfg.fire.enabled = false;
         cfg.gravity.boostGravityScale = scale;
+        // Whole absorption: a caught player dies (no bite that throws it out).
+        cfg.absorption.biteShare = 0;
       });
       const giant = world.createPlayer('giant', true, 50_000, CENTER, CENTER);
       const small = world.createPlayer('small', true, 1000, CENTER + giant.radius + 40, CENTER);

@@ -732,6 +732,15 @@ export class Game {
         case 'flameRing':
           if (e.playerId === id) this.hud.toast('Flame ring!', 1.4, 'good');
           break;
+        case 'bite':
+          if (e.targetId === id) {
+            const biter = this.world.getPlayer(e.playerId);
+            this.hud.toast(`${biter ? biter.name : 'A player'} bit you! You lost ${formatMass(e.mass)}`, 1.8, 'bad');
+          } else if (e.playerId === id) {
+            const target = this.world.getPlayer(e.targetId);
+            this.hud.toast(`You bit ${target ? target.name : 'a player'}: +${formatMass(e.mass)}`, 1.4, 'good');
+          }
+          break;
         case 'burn':
           if (e.playerId === id) {
             const target = this.world.getPlayer(e.targetId);

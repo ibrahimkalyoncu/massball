@@ -26,6 +26,7 @@ describe('player colors', () => {
   it('gives boost droplets and shatter pieces the color of their player', () => {
     const world = testWorld((c) => {
       c.shatter.enabled = true;
+      c.absorption.biteShare = 0;
     });
     const big = world.createPlayer('big', true, 1000, CENTER, CENTER);
     const small = world.createPlayer('small', true, 300, CENTER + 3, CENTER);

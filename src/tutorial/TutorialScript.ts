@@ -59,6 +59,8 @@ export function tutorialConfig(base: GameConfig): GameConfig {
   cfg.stone.enabled = false;
   // The rocks of the push lesson close around the player: they must not be food.
   cfg.absorption.neutralRatio = cfg.absorption.ratio;
+  // No bites: a caught player starts the lesson again, and Snack is absorbed whole.
+  cfg.absorption.biteShare = 0;
   // The run lesson points at Big's red ring.
   cfg.render.otherRings = true;
   cfg.world.seed = 7;

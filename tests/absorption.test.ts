@@ -3,8 +3,10 @@ import type { GameConfig } from '../src/core/GameConfig';
 import { addNeutral, CENTER, testWorld } from './helpers';
 
 /** These tests check the absorption rules alone (shatter.test.ts covers the impact). */
+/** Whole absorption: no shatter, and no bites (bite.test.ts covers those). */
 const noShatter = (c: GameConfig): void => {
   c.shatter.enabled = false;
+  c.absorption.biteShare = 0;
 };
 
 describe('absorption', () => {

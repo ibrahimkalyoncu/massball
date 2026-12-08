@@ -14,8 +14,9 @@ import { CENTER, testConfig, testWorld } from './helpers';
  */
 function stoneEdit(c: GameConfig): void {
   c.stone.enabled = true;
-  // Stone hits break players with the shatter rule (off in the game for now).
+  // Stone hits break players with the shatter rule (off in the game for now), and absorption is whole.
   c.shatter.enabled = true;
+  c.absorption.biteShare = 0;
   c.stone.freePieces = false;
   c.stone.minMassShare = 0;
   c.absorption.neutralRatio = c.absorption.ratio;

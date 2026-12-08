@@ -16,9 +16,10 @@ function fragmentsOf(world: World, owner: Player): Neutral[] {
   );
 }
 
-/** The shatter rule is off in the game (GameConfig); these tests turn it on. */
+/** The shatter rule is off in the game (GameConfig); these tests turn it on, with whole absorption (no bites). */
 const shatterOn = (c: GameConfig): void => {
   c.shatter.enabled = true;
+  c.absorption.biteShare = 0;
 };
 
 /** A 1000-mass player absorbs a 300-mass player that rams it at `speed`. */

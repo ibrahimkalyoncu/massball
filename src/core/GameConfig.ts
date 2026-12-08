@@ -192,6 +192,16 @@ export interface GameConfig {
     neutralContactFactor: number;
     /** Player prey is absorbed when distance < max(rA, rB) - min(rA, rB) * factor. */
     playerOverlapFactor: number;
+    /**
+     * Bites: a player that catches a lighter player takes `biteShare` of its
+     * mass instead of all of it, when the prey keeps at least the minimum
+     * mass. The prey is thrown away at `biteThrow` units/s and nobody can
+     * absorb it for `biteProtection` s. A prey that would drop below the
+     * minimum mass is absorbed whole: it dies. 0 = off (always whole).
+     */
+    biteShare: number;
+    biteThrow: number;
+    biteProtection: number;
   };
   collision: {
     /** Fraction of the overlap removed per tick for bodies that cannot absorb each other. */
@@ -570,6 +580,9 @@ export function createConfig(): GameConfig {
       neutralRatio: 0,
       neutralContactFactor: 0.25,
       playerOverlapFactor: 0.35,
+      biteShare: 0.4,
+      biteThrow: 1100,
+      biteProtection: 2,
     },
     collision: {
       stiffness: 0.5,

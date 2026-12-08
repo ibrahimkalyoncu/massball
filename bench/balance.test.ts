@@ -23,6 +23,10 @@ const VARIANTS: Variant[] = [
   { label: 'current', edit: () => {} },
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
   { label: 'no-ring', edit: (c) => (c.fire.ring.enabled = false) },
+  // Whole absorption: a caught player always dies.
+  { label: 'no-bite', edit: (c) => (c.absorption.biteShare = 0) },
+  { label: 'bite-0.3', edit: (c) => (c.absorption.biteShare = 0.3) },
+  { label: 'bite-0.5', edit: (c) => (c.absorption.biteShare = 0.5) },
   // The first flame ring trial: a 2 s trail, and only a crossing closes the loop.
   {
     label: 'ring-strict',
@@ -100,6 +104,7 @@ interface Totals {
   leaderMassSum: number;
   heatedDeaths: number;
   rings: number;
+  bites: number;
 }
 
 function run(variant: Variant, seed: number, t: Totals): void {
@@ -142,6 +147,7 @@ function run(variant: Variant, seed: number, t: Totals): void {
     for (const e of world.drainEvents()) {
       if (e.type === 'fire' && e.on) t.fires++;
       if (e.type === 'flameRing') t.rings++;
+      if (e.type === 'bite') t.bites++;
       if (e.type === 'burn') {
         t.burns++;
         if (e.targetId === leaderId) t.leaderBurns++;
@@ -187,7 +193,7 @@ function report(label: string, t: Totals): string {
     `small deaths (never ${GROWN}) ${t.smallDeaths}, at the minimum mass ${pct(t.smallAtMin, t.smallDeaths)}, killer/victim mass avg ${(t.ratioSum / Math.max(1, t.smallDeaths)).toFixed(1)}x, killer > 4x ${pct(t.giantKills, t.smallDeaths)}`,
     `small deaths by life <5/<15/<30/later s: ${t.ageBins.join('/')}, by killer ratio <2/<4/<10/more: ${t.ratioBins.join('/')}, boosting ${pct(t.smallBoosting, t.smallDeaths)}, avg victim mass ${(t.victimMassSum / Math.max(1, t.smallDeaths)).toFixed(0)}`,
     `leader changes ${t.leaderChanges}, longest reign ${Math.round(t.longestReign)} s, leader/second mass avg ${(t.gapSum / Math.max(1, t.gapN)).toFixed(2)}x`,
-    `leader mass avg ${Math.round(t.leaderMassSum / Math.max(1, t.gapN))}, fires ${t.fires}, burns ${t.burns} (on the leader ${t.leaderBurns}), small deaths while hot ${t.heatedDeaths}, flame rings ${t.rings}`,
+    `leader mass avg ${Math.round(t.leaderMassSum / Math.max(1, t.gapN))}, fires ${t.fires}, burns ${t.burns} (on the leader ${t.leaderBurns}), small deaths while hot ${t.heatedDeaths}, flame rings ${t.rings}, bites ${t.bites}`,
   ].join('\n  ');
 }
 
@@ -199,7 +205,7 @@ test('balance: small players and the leader', () => {
   for (const v of pick) {
     const t: Totals = {
       lives: 0, deaths: 0, lifeSum: 0, early: 0, grown: 0, grownTimeSum: 0, smallDeaths: 0, smallAtMin: 0,
-      ratioSum: 0, giantKills: 0, ageBins: [0, 0, 0, 0], ratioBins: [0, 0, 0, 0], smallBoosting: 0, victimMassSum: 0, leaderChanges: 0, longestReign: 0, gapSum: 0, gapN: 0, fires: 0, burns: 0, leaderBurns: 0, leaderMassSum: 0, heatedDeaths: 0, rings: 0,
+      ratioSum: 0, giantKills: 0, ageBins: [0, 0, 0, 0], ratioBins: [0, 0, 0, 0], smallBoosting: 0, victimMassSum: 0, leaderChanges: 0, longestReign: 0, gapSum: 0, gapN: 0, fires: 0, burns: 0, leaderBurns: 0, leaderMassSum: 0, heatedDeaths: 0, rings: 0, bites: 0,
     };
     for (const seed of SEEDS) run(v, seed, t);
     out.push(report(v.label, t));

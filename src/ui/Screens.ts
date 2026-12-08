@@ -56,7 +56,7 @@ export class Screens {
       ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
-      '<p class="help">Absorb lighter slimes to grow. ' +
+      '<p class="help">Absorb lighter slimes to grow. A bigger slime that catches you bites off a big piece; only the smallest slimes are eaten whole. ' +
       'Boost to top speed, or boost while a heavier player holds you, and you catch fire: nothing pulls or absorbs you, you break lighter players and burn bigger ones. Fly a loop through your own flame trail and everything inside explodes. A long boost costs more mass.</p>';
     const install = isIosSafariBrowser()
       ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'

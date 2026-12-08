@@ -25,6 +25,11 @@ export type GameEvent =
    * (nx, ny). `dust` of it burned away. `killed`: the whole target broke.
    */
   | { type: 'crash'; playerId: number; targetId: number; x: number; y: number; nx: number; ny: number; mass: number; dust: number; killed: boolean; color: number }
+  /**
+   * Player `playerId` bit `mass` off player `targetId` at (x, y); the target
+   * lives on and flies away toward (nx, ny).
+   */
+  | { type: 'bite'; playerId: number; targetId: number; x: number; y: number; nx: number; ny: number; mass: number; color: number }
   | { type: 'playerKilled'; victimId: number; victimName: string; killerId: number; killerName: string; cause: KillCause }
   | { type: 'compress'; playerId: number; level: number; x: number; y: number; radius: number }
   | { type: 'decompress'; playerId: number; level: number }

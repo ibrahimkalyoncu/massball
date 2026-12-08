@@ -3,6 +3,7 @@ import { Kind, type Entity } from '../entities/Entity';
 import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
+import { refreshPlayerDerived } from './CompressionSystem';
 import { shatterFraction, shatterPlayer } from './ShatterSystem';
 
 interface AbsorbEvent {
@@ -30,6 +31,10 @@ const pending: AbsorbEvent[] = [];
  *  - an absorber that is itself absorbed in this tick absorbs nothing,
  *  - a prey can be absorbed only once.
  * Mass is always transferred exactly, so the total mass does not change.
+ *
+ * A player that catches a player bites (`absorption.biteShare`): it takes a
+ * share of the prey, which lives on, flies away and is safe for a while. Only
+ * a prey that would drop below the minimum mass is absorbed whole.
  *
  * A player that absorbs a player takes the impact and can shatter
  * (ShatterSystem), unless it is stone (StoneSystem). A player rejoins its own shatter pieces on contact,
@@ -93,14 +98,25 @@ export function updateAbsorption(world: World): void {
   let impacts: Map<Player, Impact> | null = null;
   for (const { absorber, prey } of pending) {
     if (!absorber.alive || !prey.alive) continue;
-
-    prey.alive = false;
-    world.removeEntity(prey);
     let gain = gains.get(absorber);
     if (!gain) {
       gain = { mass: 0, px: 0, py: 0 };
       gains.set(absorber, gain);
     }
+
+    if (prey.kind === Kind.Player && cfg.absorption.biteShare > 0) {
+      const t = prey as Player;
+      // Bitten already in this tick.
+      if (t.hitProtection > 0) continue;
+      const bitten = t.mass * cfg.absorption.biteShare;
+      if (t.mass - bitten >= cfg.mass.min) {
+        bite(world, absorber, t, bitten, gain);
+        continue;
+      }
+    }
+
+    prey.alive = false;
+    world.removeEntity(prey);
     gain.mass += prey.mass;
     gain.px += prey.vx * prey.mass;
     gain.py += prey.vy * prey.mass;
@@ -156,4 +172,31 @@ export function updateAbsorption(world: World): void {
       if (p.alive && p.stoneTimer <= 0) shatterPlayer(world, p, impact.fraction, impact.dirX, impact.dirY, impact.speed);
     }
   }
+}
+
+/** `a` bites `bitten` off player `t`: the mass goes to `a` (in `gain`), `t` flies away and is safe for a while. */
+function bite(world: World, a: Player, t: Player, bitten: number, gain: { mass: number; px: number; py: number }): void {
+  const cfg = world.config.absorption;
+  let dx = t.x - a.x;
+  let dy = t.y - a.y;
+  let d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 1e-6) {
+    dx = t.vx - a.vx || 1;
+    dy = t.vy - a.vy;
+    d = Math.sqrt(dx * dx + dy * dy);
+  }
+  const nx = dx / d;
+  const ny = dy / d;
+  gain.mass += bitten;
+  gain.px += t.vx * bitten;
+  gain.py += t.vy * bitten;
+  t.mass -= bitten;
+  refreshPlayerDerived(world, t);
+  // Thrown away from the biter, faster than the normal top speed for a moment and without heat from it.
+  t.vx = a.vx + nx * cfg.biteThrow;
+  t.vy = a.vy + ny * cfg.biteThrow;
+  t.pushedTimer = Math.max(t.pushedTimer, world.config.repulsion.pushNoHeatTime);
+  t.pushedMaxSpeed = Math.max(t.pushedMaxSpeed, cfg.biteThrow + Math.sqrt(a.vx * a.vx + a.vy * a.vy));
+  t.hitProtection = Math.max(t.hitProtection, cfg.biteProtection);
+  world.events.push({ type: 'bite', playerId: a.id, targetId: t.id, x: a.x + nx * a.radius, y: a.y + ny * a.radius, nx, ny, mass: bitten, color: t.color });
 }
