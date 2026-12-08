@@ -64,6 +64,7 @@ export class Screens {
       <div class="panel">
         <h1 class="title" aria-label="Massquishy">${title('MASSQUISHY')}</h1>
         <p class="tagline">Gravity is your weapon. Grow, compress, collapse.</p>
+        <p class="dedication">For my kids Adriano &amp; Zehra<svg class="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.1 14.4 0 10.7 0 6.2 0 2.7 2.7 0 6.2 0c2 0 3.9.9 5.8 2.6C13.9.9 15.8 0 17.8 0 21.3 0 24 2.7 24 6.2c0 4.5-4.1 8.2-10.3 13.8L12 21.6z"/></svg></p>
         <form class="play-form">
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button class="play" type="submit">Play</button>

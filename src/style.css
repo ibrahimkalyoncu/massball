@@ -649,6 +649,45 @@ body {
   font-weight: 700;
 }
 
+.dedication {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: -6px 0 14px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.dedication .heart {
+  width: 17px;
+  height: 16px;
+  fill: #ff4d7d;
+  filter: drop-shadow(0 2px 0 rgba(10, 4, 30, 0.6));
+  animation: heart-beat 1.4s ease-in-out infinite;
+}
+
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+  15% {
+    transform: scale(1.22);
+  }
+  28% {
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dedication .heart {
+    animation: none;
+  }
+}
+
 .play-form {
   display: flex;
   gap: 8px;
