@@ -47,29 +47,6 @@ function markTutorialSeen(): void {
   }
 }
 
-/**
- * The levels switch of the start screen (compression.enabled). It is saved,
- * so the home screen app, which opens without URL options, keeps it.
- */
-const LEVELS_KEY = 'massball.levels';
-
-function savedLevels(): boolean | null {
-  try {
-    const v = localStorage.getItem(LEVELS_KEY);
-    return v === null ? null : v !== 'off';
-  } catch {
-    return null;
-  }
-}
-
-function saveLevels(on: boolean): void {
-  try {
-    localStorage.setItem(LEVELS_KEY, on ? 'on' : 'off');
-  } catch {
-    // Private mode: the choice lasts until the page closes.
-  }
-}
-
 /** The Online / Solo switch of the start screen. Online is the default when a server is set. */
 const MODE_KEY = 'massball.mode';
 
@@ -131,8 +108,8 @@ export class Game {
   private online: OnlineSession | null = null;
   private onlineMode = false;
   private connecting = false;
-  /** The levels switch of solo play, kept while the online room decides. */
-  private offlineLevels = true;
+  /** The compression levels of solo play (config or ?levels), kept while the online room decides. */
+  private offlineLevels = false;
   private lastAspect = 0;
 
   private state: State = 'menu';
@@ -160,9 +137,6 @@ export class Game {
     this.debug = options.debug;
     this.cfg = createConfig();
     applyOptions(this.cfg, options);
-    // ?levels=0/1 wins and is saved; else the last choice of the start screen.
-    if (options.levels !== undefined) saveLevels(options.levels);
-    else this.cfg.compression.enabled = savedLevels() ?? this.cfg.compression.enabled;
     this.server = serverAddress(options.server);
     this.onlineMode = this.server !== null && savedOnline();
     this.touch = window.matchMedia('(any-pointer: coarse)').matches;
@@ -223,8 +197,6 @@ export class Game {
 
     this.screens.setPlayHandler((name) => this.play(name));
     this.screens.setTutorialHandler(() => this.startTutorial());
-    this.screens.setLevels(this.cfg.compression.enabled);
-    this.screens.setLevelsHandler(() => this.setLevels(!this.cfg.compression.enabled));
     if (this.server) this.screens.setModeHandler(() => this.setOnlineMode(!this.onlineMode));
     this.screens.setOnline(this.onlineMode);
     this.screens.setMenuHandler(() => this.toMenu());
@@ -535,15 +507,13 @@ export class Game {
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
   }
 
-  /** Turns the compression levels on or off in the running arena (start screen switch). */
+  /** Turns the compression levels on or off in the running arena (back from an online room). */
   private setLevels(on: boolean): void {
     this.cfg.compression.enabled = on;
     for (const p of this.arena.players) {
       p.compressionLevel = getCompressionLevel(p.mass, this.cfg);
       refreshPlayerDerived(this.arena, p);
     }
-    saveLevels(on);
-    this.screens.setLevels(on);
   }
 
   private onKill(victim: Player, killer: Player, cause: KillCause): void {

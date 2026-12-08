@@ -509,7 +509,8 @@ export function createConfig(): GameConfig {
       nonPredatorPullFactor: 0.55,
     },
     compression: {
-      enabled: true,
+      // Off for now; the levels stay in the code. ?levels=1 turns them on for a test.
+      enabled: false,
       smoothRadiusExponent: 0.3,
       ratio: 4,
       densityFactorPerLevel: 2.5,

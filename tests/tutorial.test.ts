@@ -6,8 +6,11 @@ import type { Player } from '../src/entities/Player';
 import { gravityRange } from '../src/physics/MassModel';
 import { TutorialScript, tutorialConfig, type TutorialStep } from '../src/tutorial/TutorialScript';
 
-function newScript(): TutorialScript {
-  return new TutorialScript(tutorialConfig(createConfig()));
+/** A tutorial with the real rules; `levels` turns the compression levels (and the compress lesson) on. */
+function newScript(levels = false): TutorialScript {
+  const cfg = createConfig();
+  cfg.compression.enabled = levels;
+  return new TutorialScript(tutorialConfig(cfg));
 }
 
 /** Smallest distance between the player and a world wall since the last reset. */
@@ -80,8 +83,8 @@ describe('tutorial', () => {
     expect(s.world.players.map((p) => p.name)).toEqual(['You']);
   });
 
-  it('can be played from the first lesson to the end with the real rules', () => {
-    const s = newScript();
+  it.each([false, true])('can be played from the first lesson to the end with the real rules (levels on: %s)', (levels) => {
+    const s = newScript(levels);
     minWallGap = Infinity;
     play(s, (p) => s.target && steer(p, s.target.x, s.target.y), 10);
     expect(s.step).toBe('eat');
@@ -146,19 +149,20 @@ describe('tutorial', () => {
       },
       10,
     );
-    expect(s.step).toBe('compress');
-    // The heavy push rocks are gone: they would pull the player around.
-    expect(s.world.entities.some((e) => isNeutral(e) && e.typeIndex === 3)).toBe(false);
-
-    play(s, (p) => eatNearest(s, p), 60);
+    if (levels) {
+      expect(s.step).toBe('compress');
+      // The heavy push rocks are gone: they would pull the player around.
+      expect(s.world.entities.some((e) => isNeutral(e) && e.typeIndex === 3)).toBe(false);
+      play(s, (p) => eatNearest(s, p), 60);
+      expect(s.local?.compressionLevel).toBeGreaterThanOrEqual(1);
+    }
     expect(s.phase).toBe('finished');
-    expect(s.local?.compressionLevel).toBeGreaterThanOrEqual(1);
     // The lessons lead toward the open middle: the player does not end up at a wall.
     expect(minWallGap).toBeGreaterThan(800);
   });
 
   it('finishes the compress lesson when the player compressed before it', () => {
-    const s = newScript();
+    const s = newScript(true);
     while (s.step !== 'compress') {
       (s as unknown as { next(): void }).next();
     }
@@ -219,9 +223,7 @@ describe('tutorial', () => {
   });
 
   it('leaves out the compress lesson when the levels are off', () => {
-    const cfg = createConfig();
-    cfg.compression.enabled = false;
-    const s = new TutorialScript(tutorialConfig(cfg));
+    const s = newScript(false);
     expect(s.stepCount).toBe(6);
     while (s.step !== 'push') {
       (s as unknown as { next(): void }).next();

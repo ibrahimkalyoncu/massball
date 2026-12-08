@@ -38,7 +38,6 @@ export class Screens {
   private readonly statusEl: HTMLElement;
   private onPlay: ((name: string) => void) | null = null;
   private onTutorial: (() => void) | null = null;
-  private onLevels: (() => void) | null = null;
   private onMode: (() => void) | null = null;
   private onMenu: (() => void) | null = null;
   private onSound: (() => void) | null = null;
@@ -75,7 +74,6 @@ export class Screens {
         <div class="start-buttons">
           <button class="howto learn" type="button">How to play</button>
           <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
-          <button class="howto levels" type="button" aria-pressed="true">Levels: On</button>
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
           <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
           <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
@@ -128,7 +126,6 @@ export class Screens {
     // Enter in the name field submits the form; a tap on Play comes through onTap.
     onTap(playButton, () => this.play());
     this.tap(this.start, '.learn', () => this.onTutorial?.());
-    this.tap(this.start, '.levels', () => this.onLevels?.());
     this.tap(this.start, '.mode', () => this.onMode?.());
     for (const panel of [this.start, this.pause]) {
       this.tap(panel, '.sound', () => this.onSound?.());
@@ -207,10 +204,6 @@ export class Screens {
     return [this.start, this.pause].flatMap((panel) => [...panel.querySelectorAll<HTMLButtonElement>(selector)]);
   }
 
-  setLevelsHandler(handler: () => void): void {
-    this.onLevels = handler;
-  }
-
   /** Shows the Online / Solo switch (only when a server is set). */
   setModeHandler(handler: () => void): void {
     this.onMode = handler;
@@ -223,7 +216,7 @@ export class Screens {
     this.onMenu = handler;
   }
 
-  /** Online or solo play. Online, the room decides the levels, so that switch hides. */
+  /** Online or solo play. */
   setOnline(online: boolean): void {
     this.online = online;
     const button = this.start.querySelector<HTMLButtonElement>('.mode');
@@ -231,8 +224,6 @@ export class Screens {
       button.textContent = online ? 'Online' : 'Solo';
       button.setAttribute('aria-pressed', String(online));
     }
-    const levels = this.start.querySelector<HTMLButtonElement>('.levels');
-    if (levels) levels.hidden = online;
     if (!online) this.setOnlineStatus(null);
     this.updatePlayLabel();
   }
@@ -252,14 +243,6 @@ export class Screens {
 
   private updatePlayLabel(): void {
     this.playButton.textContent = this.busy ? 'Connecting…' : this.online ? 'Play online' : 'Play';
-  }
-
-  /** Shows the state of the levels switch (compression levels on or off). */
-  setLevels(on: boolean): void {
-    const button = this.start.querySelector<HTMLButtonElement>('.levels');
-    if (!button) return;
-    button.textContent = on ? 'Levels: On' : 'Levels: Off';
-    button.setAttribute('aria-pressed', String(on));
   }
 
   private play(): void {

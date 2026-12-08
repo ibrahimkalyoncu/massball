@@ -29,7 +29,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run server:deploy` | Deploys the multiplayer server to Cloudflare (run `npx wrangler login` first). |
 | `npm run native:sync` | Builds the web part and copies it into the native apps (`ios/`, `android/`). |
 
-URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=0` or `?levels=1` (compression levels off or on, saved like the start screen switch), `?server=http://localhost:8787` (use another multiplayer server, for example the local one; `?server=off` hides online play). Press the backquote key (`) to show or hide the debug line on desktop.
+URL options for testing on a device: `?debug` (performance line, and `window.massquishy` with the world for the browser console), `?tutorial` (start the tutorial at every load), `?bots=99&world=10000&neutrals=3` (stress test), `?seed=42`, `?dpr=2` (limit the render resolution), `?levels=1` or `?levels=0` (compression levels on or off for this visit; they are off by default), `?server=http://localhost:8787` (use another multiplayer server, for example the local one; `?server=off` hides online play). Press the backquote key (`) to show or hide the debug line on desktop.
 
 ## Controls
 
@@ -76,8 +76,8 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
   - you cannot absorb players, and your pull no longer traps anyone.
 
   A small player that cannot get away can turn and ram the predator at full boost: it is absorbed, but the predator breaks much more.
-- **Compression.** At 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
-  To try the game without levels, tap **Levels: On** on the start screen (it changes to **Levels: Off**), or open the game with `?levels=0` (`compression.enabled` false). The choice is saved, so the home screen app keeps it too. Without levels you grow as you eat (radius ∝ mass^0.3), and the gravity range and strength grow smoothly with the mass (equal to the level values at each threshold). The level badge, the level bar, the death screen level and the compress lesson are hidden.
+- **Compression (off for now).** The levels stay in the code but are off by default (`compression.enabled` false in `src/core/GameConfig.ts`, also for the server); `?levels=1` turns them on for a test. With levels on: at 400, 1,600, 6,400, … (×4 each time, no limit) you collapse: mass stays, radius drops, outgoing gravity becomes `1.25^level`. The level shows on the body: a numbered badge and, from level 1, a glow in the level color (silver → cyan → green → gold → orange → red → violet, then all colors). A shattered player keeps its level until its pieces are back.
+  Without levels (the default) you grow as you eat (radius ∝ mass^0.3), and the gravity range and strength grow smoothly with the mass (equal to the level values at each threshold). The level badge, the level bar, the death screen level and the compress lesson are hidden.
 - **Fire mode.** Move faster than 850 units/s and you heat up; after 0.2 s you catch fire (longer when you are only just faster). The speed is absolute: in open space a light player at full speed catches fire after about 0.6 s of boost (1 s from rest), a 1,600-mass player after about 1.7 s, and above about 2,800 mass boost alone is not enough (a fall into a giant's gravity well still is). When you are trapped (players that can absorb you pull you harder than your own thrust), boost heats you up at any speed and you catch fire after 0.4 s: boost lights the escape. Nobody can trap the biggest player, so it never gets this. While you blaze:
   - nobody can absorb you, and no gravity pulls you: you fly straight,
   - you crash the players you hit instead of absorbing them. A player that you could absorb breaks into pieces and dies (its death screen says "Crashed by"). A heavier player loses 12% of its mass as pieces at once, then it burns for 3.5 s and loses 7% of its mass per second as embers that fly out of its gravity well. Anyone can eat pieces and embers at once; the hit player can take them back only after 15 s. After a burn it cannot catch fire again for 3 s.
@@ -259,7 +259,7 @@ The Android project is ready (landscape, full screen, icons, launch images) but 
 
 ## Multiplayer
 
-The start screen has an **Online / Solo** switch (saved; online is the default when a server is set). Online, everybody plays in one arena on the server, with bots: 16 bots minus one per human, at least 8 (an extra bot leaves at its next death, not in front of the players). If the server does not answer, Play starts solo and says so. Online, the room decides the compression levels (on), so the levels switch hides. "Menu" on the death screen leaves the room.
+The start screen has an **Online / Solo** switch (saved; online is the default when a server is set). Online, everybody plays in one arena on the server, with bots: 16 bots minus one per human, at least 8 (an extra bot leaves at its next death, not in front of the players). If the server does not answer, Play starts solo and says so. Online, the room decides the compression levels (its server config). "Menu" on the death screen leaves the room.
 
 How it works:
 

@@ -10,8 +10,13 @@ import {
 } from '../src/physics/MassModel';
 import { addNeutral, CENTER, testConfig, testWorld } from './helpers';
 
+/** The levels are off by default (GameConfig); these tests turn them on. */
+const levelsOn = (c: GameConfig): void => {
+  c.compression.enabled = true;
+};
+
 describe('mass compression', () => {
-  const cfg = testConfig();
+  const cfg = testConfig(levelsOn);
 
   it('compresses at every 4x threshold with no maximum level', () => {
     const cases: [number, number][] = [
@@ -44,7 +49,7 @@ describe('mass compression', () => {
   });
 
   it('compresses a player in the world: mass is kept, radius drops, gravity rises, an event is sent', () => {
-    const world = testWorld();
+    const world = testWorld(levelsOn);
     const p = world.createPlayer('p', true, 395, CENTER, CENTER);
     const radiusBefore = p.radius;
     addNeutral(world, CENTER + 5, CENTER, 10);
@@ -58,7 +63,7 @@ describe('mass compression', () => {
   });
 
   it('is repeatable: one big gain can pass several levels', () => {
-    const world = testWorld();
+    const world = testWorld(levelsOn);
     const p = world.createPlayer('p', true, 300, CENTER, CENTER);
     addNeutral(world, CENTER + 2, CENTER, 230);
     world.step();
@@ -71,7 +76,7 @@ describe('mass compression', () => {
   });
 
   it('keeps the level near the threshold (hysteresis) and drops it only well below', () => {
-    const world = testWorld();
+    const world = testWorld(levelsOn);
     const p = world.createPlayer('p', true, 420, CENTER, CENTER);
     expect(p.compressionLevel).toBe(1);
     p.mass = 350;
@@ -109,7 +114,7 @@ describe('compression levels off (?levels=0)', () => {
   });
 
   it('gives the same gravity as the levels at each threshold', () => {
-    const on = testConfig();
+    const on = testConfig(levelsOn);
     const offCfg = testConfig(off);
     for (let level = 0; level <= 4; level++) {
       const mass = thresholdForLevel(level, on);

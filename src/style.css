@@ -829,7 +829,6 @@ body {
   gap: 0 8px;
 }
 
-.howto.levels[aria-pressed='false'],
 .howto.sound[aria-pressed='false'],
 .howto.music[aria-pressed='false'],
 .howto.vibrate[aria-pressed='false'] {

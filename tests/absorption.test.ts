@@ -63,7 +63,11 @@ describe('absorption', () => {
   });
 
   it('depends on mass, not on the visual radius', () => {
-    const world = testWorld(noShatter);
+    // With compression levels on, the heavier player is the smaller one.
+    const world = testWorld((c) => {
+      noShatter(c);
+      c.compression.enabled = true;
+    });
     // A compressed player: heavier but with a smaller radius than its prey.
     const dense = world.createPlayer('dense', true, 1700, CENTER, CENTER);
     const fluffy = world.createPlayer('fluffy', true, 1250, CENTER + 3, CENTER);
