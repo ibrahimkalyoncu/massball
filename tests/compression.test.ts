@@ -88,7 +88,7 @@ describe('mass compression', () => {
   });
 });
 
-describe('compression levels off (?levels=0)', () => {
+describe('compression levels off (the default)', () => {
   const off = (c: GameConfig): void => {
     c.compression.enabled = false;
   };

@@ -122,7 +122,7 @@ export interface GameConfig {
      * False: no levels. The player grows as it eats: radius = base *
      * (mass / initial)^smoothRadiusExponent, and the gravity range and
      * strength grow with the mass as if the level were a fraction
-     * (log of mass / initial to base `ratio`). URL option ?levels=0.
+     * (log of mass / initial to base `ratio`).
      */
     enabled: boolean;
     smoothRadiusExponent: number;
@@ -509,7 +509,7 @@ export function createConfig(): GameConfig {
       nonPredatorPullFactor: 0.55,
     },
     compression: {
-      // Off for now; the levels stay in the code. ?levels=1 turns them on for a test.
+      // Off: the player grows as it eats. The levels stay in the code; only a code change turns them on.
       enabled: false,
       smoothRadiusExponent: 0.3,
       ratio: 4,

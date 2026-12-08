@@ -108,7 +108,7 @@ export class Game {
   private online: OnlineSession | null = null;
   private onlineMode = false;
   private connecting = false;
-  /** The compression levels of solo play (config or ?levels), kept while the online room decides. */
+  /** The compression levels of solo play (config), kept while the online room decides. */
   private offlineLevels = false;
   private lastAspect = 0;
 
