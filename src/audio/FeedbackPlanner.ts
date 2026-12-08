@@ -1,7 +1,7 @@
 import type { GameEvent } from '../core/Events';
 import { Kind } from '../entities/Entity';
 
-/** The sounds of the game. Sound.ts makes each one with the Web Audio API (no audio files). */
+/** The sounds of the game. Sound.ts makes each one with the Web Audio API (only the burp is a recording). */
 export type Cue =
   | 'eat'
   | 'bigEat'

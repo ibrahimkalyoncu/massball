@@ -2,6 +2,7 @@ import type { Cue, FeedbackPlan } from './FeedbackPlanner';
 import { canVibrate, vibrate } from './Haptics';
 import { Music, type MusicMood } from './Music';
 import { parseMusic, songOf, type MusicChoice } from './MusicScore';
+import burpUrl from './burp.mp3';
 
 // The storage keys keep the old name (Massball), like the other saved choices.
 const SOUND_KEY = 'massball.sound';
@@ -18,6 +19,9 @@ const MASTER_VOLUME = 1.5;
 const FIRE_VOLUME = 0.2;
 /** Volume of the background music (after the limiter input, not through the master gain of the effects). */
 const MUSIC_VOLUME = 0.75;
+/** The recorded burp (burp.mp3): volume for each unit of the burp gain, and the silence at its start (s). */
+const BURP_SAMPLE_GAIN = 2.6;
+const BURP_SKIP = 0.045;
 
 function load(key: string): string | null {
   try {
@@ -39,8 +43,8 @@ type AudioContextClass = typeof AudioContext;
 
 /**
  * Sound effects, background music (Music.ts) and vibration. Every sound is
- * made here with the Web Audio API (oscillators and filtered noise), so the
- * game loads no audio files.
+ * made here with the Web Audio API (oscillators and filtered noise). The only
+ * audio file is the burp (burp.mp3); until it has loaded, an oscillator burps.
  *
  * Browsers start audio only after a user gesture: the first tap or key press
  * makes the audio context. Vibration: Haptics.ts (iPhone browsers cannot
@@ -55,6 +59,8 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  /** The decoded burp.mp3, or null while it loads (or when it could not load). */
+  private burpBuffer: AudioBuffer | null = null;
   private readonly lastPlayed = new Map<Cue, number>();
   /** End times of the sounds that play now (audio clock). */
   private readonly voices: number[] = [];
@@ -214,6 +220,7 @@ export class Sound {
     this.noiseBuffer = noise;
     this.music = new Music(ctx, limiter, noise, MUSIC_VOLUME);
     this.music.setSong(songOf(this.musicChoice));
+    this.loadBurp(ctx);
     return ctx;
   }
 
@@ -388,11 +395,33 @@ export class Sound {
     this.tone(at, 'sine', 260 * p, 170 * p, 0.07, 0.3 * gain);
   }
 
-  /** A cartoon burp: a buzzy low tone that rattles and falls. */
+  /** Loads and decodes burp.mp3. When it fails, burp() keeps the oscillator burp. */
+  private loadBurp(ctx: AudioContext): void {
+    fetch(burpUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`burp.mp3: ${r.status}`))))
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => {
+        this.burpBuffer = buffer;
+      })
+      .catch(() => {});
+  }
+
+  /** A burp: the recorded one, or a buzzy low tone that rattles and falls. */
   private burp(at: number, gain: number, p: number): void {
     const ctx = this.ctx;
     const master = this.master;
     if (!ctx || !master) return;
+    const sample = this.burpBuffer;
+    if (sample) {
+      const src = ctx.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = p;
+      const level = ctx.createGain();
+      level.gain.value = gain * BURP_SAMPLE_GAIN;
+      src.connect(level).connect(master);
+      src.start(at, BURP_SKIP);
+      return;
+    }
     const dur = 0.42;
     const o = ctx.createOscillator();
     o.type = 'sawtooth';

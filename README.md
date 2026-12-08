@@ -180,9 +180,9 @@ Everything is drawn with PixiJS Graphics, sprites and particles; there are no im
 
 ### Sound and vibration
 
-Every sound is made in code with the Web Audio API (oscillators and filtered noise), so there are no audio files (`audio/Sound.ts`). `audio/FeedbackPlanner.ts` turns the events of a frame into sounds and a vibration:
+Every sound is made in code with the Web Audio API (oscillators and filtered noise) (`audio/Sound.ts`). The only audio file is the burp, `audio/burp.mp3` ("burp" by oceaneyes91 on Pixabay, Pixabay Content License): until it has loaded, an oscillator burps. `audio/FeedbackPlanner.ts` turns the events of a frame into sounds and a vibration:
 
-- **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a chomp, three chews and a burp when you bite one, chews and a burp after a gulp, a rip when you are bitten, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, a deep whoomp for a flame ring, glass for shatter, a rising chord for a new level, and a fall when you die.
+- **Your own events** play at full volume: a blip for food that goes up one semitone for each bite of a quick series, a gulp with a chime when you absorb a player, a chomp, three chews and a recorded burp when you bite one, chews and the burp after a gulp, a rip when you are bitten, a whoosh when you boost or catch fire, crackle for burns, a crunch for crashes, a deep whoomp for a flame ring, glass for shatter, a rising chord for a new level, and a fall when you die.
 - **What other players do** plays at 30% volume, and only on the screen. Their food makes no sound. The arena behind the start screen is silent.
 - **Vibration** (Android phones and the native apps; iPhone browsers cannot vibrate) comes only for your own events. A hit you take vibrates longer than a hit you give.
 - **Your flame** has its own sound: a roar that moves and random crackle while you blaze, softer crackle while you burn. It fades out when the flame goes out or the menu opens.
