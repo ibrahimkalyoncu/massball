@@ -162,7 +162,7 @@ export class Renderer {
       this.background.dots,
       this.background.frame,
       this.field.graphics,
-      this.trails.graphics,
+      this.trails.container,
       this.fireballs.graphics,
       this.tethers,
       this.under,
