@@ -1,3 +1,4 @@
+import type { Steering } from '../input/Steering';
 import type { Camera } from '../rendering/Camera';
 import { TUTORIAL_STEPS, type TutorialScript, type TutorialStep } from '../tutorial/TutorialScript';
 import { onTap } from './tap';
@@ -6,6 +7,8 @@ interface Lesson {
   title: string;
   /** Task text: [touch, desktop]. */
   task: [string, string];
+  /** Task text for touch with swipe steering, when it is not the same as with the joystick. */
+  swipeTask?: string;
   /** Shown after the task (absorb: while the pieces come back). */
   info?: string;
   success: string;
@@ -20,6 +23,7 @@ const LESSONS: Record<TutorialStep, Lesson> = {
       'Put your left thumb down anywhere and drag. Go to the ring.',
       'Move the mouse, or use WASD or the arrow keys. Go to the ring.',
     ],
+    swipeTask: 'Swipe anywhere toward the ring. When you lift your finger, you keep going.',
     success: 'Nice moves!',
   },
   eat: {
@@ -86,6 +90,7 @@ export class TutorialOverlay {
   private readonly arrow: HTMLElement;
   private readonly final: HTMLElement;
   private readonly touch: boolean;
+  private steering: Steering = 'joystick';
   private shown = '';
   private hinted: HTMLElement | null = null;
   private onSkip: (() => void) | null = null;
@@ -134,6 +139,12 @@ export class TutorialOverlay {
     this.onDone = onDone;
   }
 
+  /** The touch steering that the task texts tell about. */
+  setSteering(steering: Steering): void {
+    this.steering = steering;
+    this.shown = '';
+  }
+
   show(): void {
     this.shown = '';
     this.root.classList.remove('hidden');
@@ -162,6 +173,7 @@ export class TutorialOverlay {
     this.stepEl.textContent = `How to play · ${index + 1}/${script.stepCount}`;
     this.titleEl.textContent = script.phase === 'success' ? `✓ ${lesson.title}` : lesson.title;
     let text = lesson.task[this.touch ? 0 : 1];
+    if (this.touch && this.steering === 'swipe' && lesson.swipeTask) text = lesson.swipeTask;
     if (script.phase === 'info' && lesson.info) text = lesson.info;
     if (script.phase === 'success') text = lesson.success;
     this.textEl.textContent = text;

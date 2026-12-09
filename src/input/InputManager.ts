@@ -1,23 +1,43 @@
 import { KeyboardInput } from './KeyboardInput';
 import { MobileControls, type AbilityAction } from './MobileControls';
 import type { PlayerCommand } from './PlayerCommand';
+import type { Steering } from './Steering';
 import { TouchJoystick } from './TouchJoystick';
+import { TouchSwipe } from './TouchSwipe';
 
 const ACTIONS: readonly AbilityAction[] = ['repulse'];
 
 /**
  * Merges touch, keyboard and mouse input into the local player's command.
- * Priority for movement: touch joystick, then keys, then mouse.
+ * Priority for movement: a finger that steers (joystick or swipe), then keys,
+ * then the direction that a swipe keeps after the finger lifted, then mouse.
+ *
+ * Touch steering is the joystick or swipe (`setSteering`). With swipe, the
+ * joystick zone covers the whole screen but lets touches go through to the
+ * arena; it only shows the swipe dot.
  */
 export class InputManager {
   readonly joystick: TouchJoystick;
+  readonly swipe: TouchSwipe;
   readonly controls: MobileControls;
   readonly keyboard: KeyboardInput;
+  private readonly joystickZone: HTMLElement;
 
   constructor(canvas: HTMLElement, joystickZone: HTMLElement, buttonRoot: HTMLElement) {
+    this.joystickZone = joystickZone;
     this.joystick = new TouchJoystick(joystickZone);
+    this.swipe = new TouchSwipe(canvas, joystickZone);
     this.controls = new MobileControls(buttonRoot);
     this.keyboard = new KeyboardInput(canvas);
+  }
+
+  /** Joystick or swipe steering on a touch screen. */
+  setSteering(steering: Steering): void {
+    const swipe = steering === 'swipe';
+    this.joystick.reset();
+    this.swipe.reset();
+    this.swipe.enabled = swipe;
+    this.joystickZone.classList.toggle('swipe', swipe);
   }
 
   /**
@@ -28,9 +48,13 @@ export class InputManager {
     let mx = 0;
     let my = 0;
     const keys = this.keyboard.keyVector();
+    const swipe = this.swipe;
     if (this.joystick.active) {
       mx = this.joystick.x;
       my = this.joystick.y;
+    } else if (swipe.active || (swipe.steering && !keys)) {
+      mx = swipe.x;
+      my = swipe.y;
     } else if (keys) {
       mx = keys.x;
       my = keys.y;
@@ -57,9 +81,10 @@ export class InputManager {
     }
   }
 
-  /** Drops held and queued input (pause, death, menu). */
+  /** Drops held and queued input (pause, death, menu). A swipe also forgets its direction. */
   reset(): void {
     this.joystick.reset();
+    this.swipe.reset();
     this.controls.reset();
     this.keyboard.reset();
   }

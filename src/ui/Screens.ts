@@ -1,5 +1,6 @@
 import { SLIME_COLORS } from '../core/GameConfig';
 import { isNativeApp } from '../core/Platform';
+import { steeringLabel, type Steering } from '../input/Steering';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
@@ -43,6 +44,7 @@ export class Screens {
   private onSound: (() => void) | null = null;
   private onVibrate: (() => void) | null = null;
   private onMusic: (() => void) | null = null;
+  private onControls: (() => void) | null = null;
   private onPause: (() => void) | null = null;
   private onResume: (() => void) | null = null;
   private onLeave: (() => void) | null = null;
@@ -53,7 +55,7 @@ export class Screens {
     this.start = document.createElement('div');
     this.start.className = 'screen start-screen';
     const controls = touch
-      ? '<p class="help">Left thumb: move &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
+      ? '<p class="help"><span class="move-help">Left thumb: move</span> &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
       : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
     const rule =
       '<p class="help">Absorb lighter slimes to grow. A bigger slime that catches you bites off a big piece; only the smallest slimes are eaten whole. ' +
@@ -77,6 +79,7 @@ export class Screens {
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
           <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
           <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
+          <button class="howto controls" type="button" hidden>Controls: Joystick</button>
         </div>
         ${controls}
         ${rule}
@@ -95,6 +98,7 @@ export class Screens {
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
           <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
           <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
+          <button class="howto controls" type="button" hidden>Controls: Joystick</button>
           <button class="howto leave" type="button">Leave game</button>
         </div>
       </div>`;
@@ -131,6 +135,7 @@ export class Screens {
       this.tap(panel, '.sound', () => this.onSound?.());
       this.tap(panel, '.vibrate', () => this.onVibrate?.());
       this.tap(panel, '.music', () => this.onMusic?.());
+      this.tap(panel, '.controls', () => this.onControls?.());
     }
     onTap(this.menuButton, () => this.onPause?.());
     this.tap(this.pause, '.resume', () => this.onResume?.());
@@ -190,6 +195,19 @@ export class Screens {
   setFeedback(sound: boolean, vibrate: boolean): void {
     this.setSwitch('.sound', 'Sound', sound);
     this.setSwitch('.vibrate', 'Vibrate', vibrate);
+  }
+
+  /** Shows the Controls switch (only on touch screens): each tap changes between joystick and swipe. */
+  setControlsHandler(handler: () => void): void {
+    this.onControls = handler;
+    for (const button of this.allOf('.controls')) button.hidden = false;
+  }
+
+  /** Shows the touch steering on the Controls switch and in the help line of the start screen. */
+  setControls(steering: Steering): void {
+    for (const button of this.allOf('.controls')) button.textContent = `Controls: ${steeringLabel(steering)}`;
+    const help = this.start.querySelector('.move-help');
+    if (help) help.textContent = steering === 'swipe' ? 'Swipe anywhere: move' : 'Left thumb: move';
   }
 
   private setSwitch(selector: string, label: string, on: boolean): void {

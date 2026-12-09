@@ -7,6 +7,7 @@ import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
 import { clearCommand, createCommand } from '../input/PlayerCommand';
+import { savedSteering, saveSteering, type Steering } from '../input/Steering';
 import { LocalTransport } from '../networking/LocalTransport';
 import { ConnectionError, fetchOnlineCount, OnlineSession } from '../networking/OnlineSession';
 import { serverAddress } from '../networking/ServerAddress';
@@ -94,6 +95,8 @@ export class Game {
   private readonly controls: HTMLElement;
   private readonly options: GameOptions;
   private readonly touch: boolean;
+  /** Touch steering (the Controls switch). Without a touch screen it stays 'joystick'. */
+  private steering: Steering = 'joystick';
   private readonly sound = new Sound();
   private readonly feedback = new FeedbackPlanner();
   private readonly feedbackView: LocalView = {
@@ -217,6 +220,10 @@ export class Game {
     this.showMusic();
     if (this.sound.canVibrate) this.screens.setVibrateHandler(() => this.setVibrate(!this.sound.vibrateOn));
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
+    if (this.touch) {
+      this.screens.setControlsHandler(() => this.toggleSteering());
+      this.setSteering(savedSteering());
+    }
     this.tutorialOverlay.setHandlers(
       () => this.endTutorial(),
       () => this.endTutorial(),
@@ -505,6 +512,19 @@ export class Game {
   private setVibrate(on: boolean): void {
     this.sound.setVibrate(on);
     this.screens.setFeedback(this.sound.soundOn, this.sound.vibrateOn);
+  }
+
+  /** The Controls switch: joystick or swipe steering. The choice is saved. */
+  private toggleSteering(): void {
+    this.setSteering(this.steering === 'swipe' ? 'joystick' : 'swipe');
+    saveSteering(this.steering);
+  }
+
+  private setSteering(steering: Steering): void {
+    this.steering = steering;
+    this.input.setSteering(steering);
+    this.screens.setControls(steering);
+    this.tutorialOverlay.setSteering(steering);
   }
 
   /** Turns the compression levels on or off in the running arena (back from an online room). */
