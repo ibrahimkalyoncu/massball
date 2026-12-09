@@ -547,9 +547,7 @@ export class Renderer {
     this.effects.update(dt);
     this.effects.draw(cam);
     this.drawOverlays(sorted, alpha, localId);
-    // A trapped player is safe when its push shield still holds at the blast: the note says when to push.
-    const pushHint = local !== null && cfg.repulsion.shield && local.repulseCooldown <= 0 && this.fireballs.blastWithin(local.id, world.time, cfg.repulsion.protectionTime - 0.2);
-    this.fireballs.drawLabels(cam, this.time, local, pushHint);
+    this.fireballs.drawLabels(cam, this.time, local);
     this.app.render();
   }
 

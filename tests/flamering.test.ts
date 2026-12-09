@@ -325,23 +325,27 @@ describe('fireball', () => {
     expect(events.find((e) => e.type === 'fireballBlast')).toMatchObject({ hits: 2, kills: 1 });
   });
 
-  it('spares the owner and protected players, and does not trap them; a burn-immune one loses pieces but does not burn', () => {
+  it('spares the owner and protected players that are not trapped; a burn-immune one loses pieces but does not burn', () => {
     const world = testWorld(noGravity);
     const ring = world.config.fire.ring;
     const fuse = ring.fuse;
     // The owner in the middle; the bodies and the shield ring do not touch.
+    // Spawn protection keeps a player out of the trap; the hot and the
+    // shielded players are outside the fireball, in the reach of the blast.
     const s = world.createPlayer('s', true, 1000, CENTER, CENTER);
     const fresh = world.createPlayer('fresh', true, 300, CENTER - 200, CENTER);
     fresh.spawnProtection = fuse + 1;
-    const hot = world.createPlayer('hot', true, 300, CENTER + 200, CENTER);
+    const hot = world.createPlayer('hot', true, 300, CENTER + 520, CENTER);
     hot.blazing = true;
     hot.heat = 1;
-    const shielded = world.createPlayer('shielded', true, 300, CENTER, CENTER - 220);
+    const shielded = world.createPlayer('shielded', true, 300, CENTER, CENTER - 520);
     shielded.repulseProtection = fuse + 1;
     const immune = world.createPlayer('immune', true, 4000, CENTER, CENTER + 200);
     immune.burnImmune = fuse + 2;
     const b = formFireball(world, s, square(CENTER, CENTER, 300));
     expect(b.trapped).toEqual([immune]);
+    expect(Math.hypot(hot.x - b.x, hot.y - b.y)).toBeGreaterThan(b.radius + hot.radius);
+    expect(Math.hypot(shielded.x - b.x, shielded.y - b.y)).toBeLessThan(b.reach * 0.7);
     // The hot player keeps its flame: it flies fast.
     for (let i = 0; i < Math.round(fuse / world.dt) - 1; i++) {
       hot.heat = 1;
@@ -360,20 +364,42 @@ describe('fireball', () => {
     expect(events.some((e) => e.type === 'burn')).toBe(false);
   });
 
-  it('a trapped player that pushes late is safe: its shield still holds at the blast', () => {
-    const world = testWorld(noGravity);
-    const fuse = world.config.fire.ring.fuse;
-    const s = world.createPlayer('s', true, 1000, CENTER - 900, CENTER);
-    const early = world.createPlayer('early', true, 3000, CENTER - 80, CENTER);
-    const late = world.createPlayer('late', true, 3000, CENTER + 80, CENTER);
-    formFireball(world, s, square(CENTER, CENTER, 200));
-    early.command.repulse = true;
-    world.step();
-    for (let i = 0; i < Math.round((fuse - 1.5) / world.dt); i++) world.step();
-    late.command.repulse = true;
-    untilBlast(world);
-    expect(early.mass).toBeLessThan(3000 * 0.8);
-    expect(late.mass).toBe(3000);
+  it('nothing saves a trapped player at the blast: not a late push, a flame or a bite', () => {
+    /** Player `t` of `mass` is trapped; `how` protects it until the blast. */
+    const trappedBlast = (how: 'push' | 'flame' | 'bite', mass: number) => {
+      const world = testWorld(noGravity);
+      const s = world.createPlayer('s', true, 1000, CENTER - 900, CENTER);
+      const t = world.createPlayer('t', true, mass, CENTER + 40, CENTER);
+      const kills: string[] = [];
+      world.killListeners.push((victim, killer, cause) => kills.push(`${victim.name}<${killer.name}:${cause}`));
+      const b = formFireball(world, s, square(CENTER, CENTER, 200));
+      expect(b.trapped).toEqual([t]);
+      let protectedAtBlast = false;
+      for (let i = 0; i < Math.round(5 / world.dt) && world.fireballs.length > 0; i++) {
+        if (how === 'push' && b.explodeAt - world.time < 1.5) t.command.repulse = true;
+        if (how === 'flame') {
+          t.heat = 1;
+          t.blazing = true;
+        }
+        if (how === 'bite') t.hitProtection = 1;
+        protectedAtBlast = how === 'push' ? t.repulseProtection > 0 : how === 'flame' ? t.blazing : t.hitProtection > 0;
+        world.step();
+      }
+      expect(world.fireballs.length).toBe(0);
+      expect(protectedAtBlast).toBe(true);
+      world.flush();
+      return { share: blastShare(b.radius, world.config.fire.ring), t, kills };
+    };
+    for (const how of ['push', 'flame', 'bite'] as const) {
+      // Heavier than the owner: it loses the full share.
+      const heavy = trappedBlast(how, 3000);
+      expect(heavy.t.alive).toBe(true);
+      expect(heavy.t.mass).toBeLessThan(3000 * (1 - heavy.share * 0.95));
+      // Light enough for the owner: it breaks and dies.
+      const light = trappedBlast(how, 300);
+      expect(light.t.alive).toBe(false);
+      expect(light.kills).toEqual(['t<s:crashed']);
+    }
   });
 
   it('the pieces of the players fly to the owner, and it collects them', () => {

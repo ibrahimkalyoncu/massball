@@ -147,15 +147,6 @@ export class Fireballs {
     return null;
   }
 
-  /** True when player `id` is trapped in a fireball that explodes within `seconds` (but not yet). */
-  blastWithin(id: number, now: number, seconds: number): boolean {
-    for (const b of this.balls) {
-      const left = b.explodeAt - now;
-      if (left > 0 && left <= seconds && b.trapped.includes(id)) return true;
-    }
-    return false;
-  }
-
   /** Flames rise from the fireballs; old blasts and late fireballs go. */
   update(now: number, dt: number, effects: Effects, cam: Camera): void {
     this.balls = this.balls.filter((b) => now < b.explodeAt + LATE_TIME);
@@ -189,10 +180,9 @@ export class Fireballs {
 
   /**
    * The countdown numbers over the fireballs. `local`: the player of this
-   * screen (null: none). A trapped local player gets a note under the number;
-   * `pushHint`: it says to push now (a push shields it from the blast).
+   * screen (null: none). A trapped local player gets a note under the number.
    */
-  drawLabels(cam: Camera, time: number, local: { id: number; x: number; y: number } | null, pushHint: boolean): void {
+  drawLabels(cam: Camera, time: number, local: { id: number; x: number; y: number } | null): void {
     let used = 0;
     let noted = false;
     const resolution = Math.min(2, window.devicePixelRatio || 1);
@@ -228,8 +218,7 @@ export class Fireballs {
       if (trapped && !noted) {
         noted = true;
         const note = this.noteText(resolution);
-        const msg = pushHint ? 'Trapped! Push now to shield' : 'Trapped!';
-        if (note.text !== msg) note.text = msg;
+        if (note.text !== 'Trapped!') note.text = 'Trapped!';
         note.position.set(t.position.x, t.position.y + (height * 0.5 + 8) * Math.min(pop, 1.1));
         note.visible = true;
       }

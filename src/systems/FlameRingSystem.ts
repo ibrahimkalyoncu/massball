@@ -17,8 +17,9 @@ import { crashKill, ignite } from './FireSystem';
  * down `fuse` s (the 'fireball' events: 3, 2, 1), then it explodes.
  *  - Trap: a player whose center is inside the fireball when it forms cannot
  *    leave it until the blast. A wall at the circle edge keeps its body
- *    inside (applyFireballWalls). The owner is never trapped, and the players
- *    outside can go in and out.
+ *    inside (applyFireballWalls). The owner and a player with spawn
+ *    protection are never trapped, and the players outside can go in and
+ *    out.
  *  - Blast: each player within `blastReach` fireball radii of the center
  *    loses a share of its mass as pieces: the full share inside the fireball
  *    (blastShare: more for a bigger fireball), less with the distance
@@ -26,13 +27,16 @@ import { crashKill, ignite } from './FireSystem';
  *    owner could absorb breaks into pieces and dies instead. A body that
  *    touches the fireball catches fire (a burn-immune one only loses the
  *    pieces).
+ *  - A trapped player always gets the full blast: no shield, flame or other
+ *    protection saves it.
  *  - The food inside flies out from the center, and natural objects heavier
  *    than a crash piece break into pieces.
  * The pieces of the players pop out, then fly to the owner (`seek*`), so it
  * collects them. If the owner died meanwhile, the pieces are plain food and
- * nobody dies. The same protections as for a fireball hit keep a player out
- * of the trap and the blast (spawn, the shield after a push, a blazing body):
- * a trapped player that pushes late enough is safe at the blast. After a ring
+ * nobody dies. For a player that is not trapped, the same protections as for
+ * a fireball hit keep it out of the blast (spawn, the shield after a push, a
+ * blazing body), and the protections against absorption keep it alive (it
+ * loses its share instead). After a ring
  * the trail starts again only after `cooldown` s. A loop must hold at least
  * the area of a circle with radius `minRadius`, so a tight wobble does not
  * count.
@@ -208,7 +212,7 @@ export function blastFalloff(d: number, radius: number, reach: number): number {
   return u * u;
 }
 
-/** True when nothing of a fireball can hurt or trap player `t` (spawn protection, the shield after a push, a blazing body). */
+/** True when the blast cannot hurt player `t` that is not trapped (spawn protection, the shield after a push, a blazing body). */
 function fireproof(t: Player, shield: boolean): boolean {
   return t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0);
 }
@@ -270,9 +274,8 @@ export function formFireball(world: World, s: Player, poly: readonly number[]): 
     explodeFireball(world, b);
     return b;
   }
-  const shield = cfg.repulsion.shield;
   for (const t of world.players) {
-    if (t === s || !t.alive || fireproof(t, shield)) continue;
+    if (t === s || !t.alive || t.spawnProtection > 0) continue;
     const d = Math.hypot(t.x - cx, t.y - cy);
     if (d >= radius) continue;
     b.trapped.push(t);
@@ -414,19 +417,19 @@ export function explodeFireball(world: World, b: Fireball): void {
       continue;
     }
     const t = e as Player;
-    if (fireproof(t, shield)) continue;
+    // A trapped player cannot escape the blast: no protection counts.
+    const held = b.trapped.includes(t);
+    if (!held && fireproof(t, shield)) continue;
     // The pieces only pop out, then they fly to the owner of the ring.
     const pop = flight * ring.piecePop;
-    if (d <= R && owned && s.mass >= t.mass * ratio) {
-      // Inside, and light enough for the owner: it breaks and dies (unless nobody can absorb it now).
-      if (!t.absorbProtected) {
-        crashKill(world, s, t, nx, ny, pop, seekId);
-        blast.hits++;
-        blast.kills++;
-      }
+    if (d <= R && owned && s.mass >= t.mass * ratio && (held || !t.absorbProtected)) {
+      // Inside, and light enough for the owner: it breaks and dies.
+      crashKill(world, s, t, nx, ny, pop, seekId);
+      blast.hits++;
+      blast.kills++;
       continue;
     }
-    const share = full * blastFalloff(d, R, reach);
+    const share = held ? full : full * blastFalloff(d, R, reach);
     if (share < MIN_HIT_SHARE) continue;
     // A body that touches the fireball catches fire.
     const burn = t.burnImmune <= 0 && d < R + t.radius;

@@ -154,8 +154,7 @@ describe('bot styles', () => {
     expect(p.command.moveX).toBeLessThan(-0.5);
   });
 
-  it('a trapped pro pushes late, so its shield holds at the blast', () => {
-    let safe = 0;
+  it('nothing saves a trapped bot: even a pro loses its share at the blast', () => {
     for (let seed = 1; seed <= 5; seed++) {
       const { world, bots, p } = oneBot('pro', 1000, seed);
       const owner = world.createPlayer('Owner', false, 300, CENTER + 2500, CENTER);
@@ -165,9 +164,8 @@ describe('bot styles', () => {
         world.step();
       }
       // The blast takes at least a quarter.
-      if (p.mass > 900) safe++;
+      expect(p.mass).toBeLessThan(850);
     }
-    expect(safe).toBeGreaterThanOrEqual(4);
   });
 });
 

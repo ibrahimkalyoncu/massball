@@ -42,12 +42,6 @@ export class BotBrain {
   private orbitId = -1;
   private orbitSign = 1;
   private orbitEnd = 0;
-  /**
-   * The fireball that traps this bot (-1: none), and whether the bot knows
-   * to push late, so that the shield holds at the blast.
-   */
-  private trapId = -1;
-  private pushLate = false;
 
   constructor(name: string, style: BotStyle, personality: Personality, wanderAngle: number) {
     this.name = name;
@@ -153,12 +147,12 @@ export class BotBrain {
     }
 
     // Fireballs of other players: keep out of the reach of the blast. A
-    // trapped bot cannot get out; it pushes late (see below).
-    let trap: Fireball | null = null;
+    // trapped bot cannot get out, and nothing saves it.
+    let trapped = false;
     for (const b of world.fireballs) {
       if (b.owner === p || !fireballCanHurt(world, p, b)) continue;
       if (b.trapped.includes(p)) {
-        trap = b;
+        trapped = true;
         continue;
       }
       const dx = b.x - p.x;
@@ -265,7 +259,7 @@ export class BotBrain {
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d > foodRadius) continue;
       if (isNearThreat(e.x, e.y, threats, pers.caution)) continue;
-      if (trap === null && inBlast(world, p, e.x, e.y)) continue;
+      if (!trapped && inBlast(world, p, e.x, e.y)) continue;
       const score = value / (d + 40);
       if (score > foodScore) {
         foodScore = score;
@@ -296,18 +290,6 @@ export class BotBrain {
     let boost = false;
     let chase = -1;
     const ready = (cd: number): boolean => cd <= 0 && rng.next() < (0.35 + pers.skill * 0.6) * style.pushUse;
-
-    // Trapped in a fireball: a push late in the countdown shields the bot at
-    // the blast. A good player knows it; a weak one pushes at once (the
-    // shield ends before the blast) or not at all.
-    if (trap && cfg.repulsion.shield && p.repulseCooldown <= 0) {
-      if (trap.id !== this.trapId) {
-        this.trapId = trap.id;
-        this.pushLate = rng.next() < (0.25 + 0.6 * pers.skill) * style.pushUse;
-        if (!this.pushLate && rng.next() < 0.5) p.command.repulse = true;
-      }
-      if (this.pushLate && trap.explodeAt - world.time < cfg.repulsion.protectionTime - TRAP_PUSH_MARGIN) p.command.repulse = true;
-    }
 
     // Attack with fire: when blazing, or during a run-up that is hot enough
     // for the distance left (too close and still cold: give up and run).
@@ -511,8 +493,6 @@ const scratch: number[] = [];
 const nearbyScratch: Player[] = [];
 /** How hard a bot flees the blast of a fireball, against the danger of a predator. */
 const FIREBALL_FEAR = 1.3;
-/** A trapped bot pushes when the blast is less than the shield time minus this (s) away. */
-const TRAP_PUSH_MARGIN = 0.25;
 /** A stone item counts like food of this value (food value = mass^0.85). */
 const STONE_ITEM_VALUE = 60;
 /** Input strength while a bot daydreams. */
@@ -595,10 +575,12 @@ function burnable(o: Player, ringMaker: boolean, shield: boolean): boolean {
 }
 
 /**
- * True when the blast of fireball `b` can hurt player `p`: not a blazing body,
- * and no spawn protection or push shield that lasts until the blast.
+ * True when the blast of fireball `b` can hurt player `p`: it is trapped, or
+ * it is not a blazing body and has no spawn protection or push shield that
+ * lasts until the blast.
  */
 function fireballCanHurt(world: World, p: Player, b: Fireball): boolean {
+  if (b.trapped.includes(p)) return true;
   const left = b.explodeAt - world.time;
   if (p.blazing || p.spawnProtection > left) return false;
   return !(world.config.repulsion.shield && p.repulseProtection > left);
