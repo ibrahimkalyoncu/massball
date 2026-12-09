@@ -37,16 +37,19 @@ URL options for testing on a device: `?debug` (performance line, and `window.mas
 
 | Action | Touch (landscape) | Desktop |
 | --- | --- | --- |
-| Move | Left thumb: floating 360° joystick | Mouse (move toward the pointer), WASD or arrow keys |
+| Move | Left thumb: floating 360° joystick, or swipe anywhere (see below) | Mouse (move toward the pointer), WASD or arrow keys |
 | Boost (hold) | Large right button | Space, Shift or left mouse button |
 | Repulsion | Push | E or right mouse button |
 | Sound on or off | **Sound** on the start screen or in the menu | M, or **Sound** on the start screen or in the menu |
 | Music (next song, or off) | **Music** on the start screen or in the menu | **Music** on the start screen or in the menu |
 | Menu (pause) | Menu button at the top left; Android: back button | Esc, or the menu button at the top left |
+| Touch steering | **Controls: Joystick / Swipe** on the start screen or in the menu | (none) |
 
 There is no shooting. Multi-touch works: you can steer, hold boost and tap Push at the same time. Portrait mode on a phone shows a "rotate your device" message and pauses the simulation.
 
-The **menu** has Resume, the Sound, Music and Vibrate switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
+**Swipe steering** (touch screens only; the default is the joystick): put a finger anywhere on the arena, but not on Boost or Push, and move it. The slime goes in the direction that the finger moves; where the finger touches is not important. An invisible anchor trails the finger on a 32 px leash (`input/SwipeSteer.ts`): the direction is from the anchor to the finger, always at full thrust. A new direction starts only when the finger is 10 px from the anchor, so a tap changes nothing. When the finger stops or lifts, the slime keeps its direction, as in a snake game. A faint dot shows the anchor while the finger is down. The first finger on the arena steers; other fingers can use Boost and Push at the same time. The choice is saved on the device (`massball.controls`).
+
+The **menu** has Resume, the Sound, Music, Vibrate and Controls switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
 
 ## Tutorial
 
