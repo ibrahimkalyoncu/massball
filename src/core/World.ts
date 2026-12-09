@@ -12,7 +12,7 @@ import { applyAbilities, applyShields, updateTimers } from '../systems/CombatSys
 import { refreshPlayerDerived, updateCompression } from '../systems/CompressionSystem';
 import { updateDecay } from '../systems/DecaySystem';
 import { applyFireContacts, updateBurning, updateHeat } from '../systems/FireSystem';
-import { updateFlameRings, updateRingPieces } from '../systems/FlameRingSystem';
+import { applyFireballWalls, updateFlameRings, updateRingPieces, type Fireball } from '../systems/FlameRingSystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
@@ -60,6 +60,10 @@ export class World {
   readonly fragments: Neutral[] = [];
   /** Flame ring pieces that fly to the player that made the ring (FlameRingSystem). */
   readonly ringPieces: Neutral[] = [];
+  /** Fireballs of closed flame rings that count down to their blast (FlameRingSystem). */
+  readonly fireballs: Fireball[] = [];
+  /** Id of the last fireball. */
+  fireballSerial = 0;
   private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
 
   /** Stone items (StoneSystem). Empty until the arena is filled. */
@@ -133,9 +137,10 @@ export class World {
     integrate(this, dt);
     if (prof) t = this.mark(prof, 'integrate', t);
 
-    // 8. Heat from the new speed; stone hits, fire contacts, flame rings,
-    //    collisions, the shields after a push and absorption on the new
-    //    positions, then the stone items.
+    // 8. Heat from the new speed; stone hits, fire contacts, flame rings
+    //    (new fireballs, countdowns, blasts), collisions, the shields after a
+    //    push, the fireball walls and absorption on the new positions, then
+    //    the stone items.
     this.hash.build(entities);
     updateHeat(this, dt);
     applyStoneHits(this);
@@ -143,6 +148,7 @@ export class World {
     updateFlameRings(this, dt);
     resolveCollisions(this);
     applyShields(this);
+    applyFireballWalls(this);
     updateAbsorption(this);
     updateStoneItems(this, dt);
     if (prof) t = this.mark(prof, 'contacts', t);

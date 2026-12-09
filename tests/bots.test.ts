@@ -3,7 +3,7 @@ import { BotManager, type BotBrain } from '../src/ai/BotController';
 import { BOT_STYLES, pickStyle, type BotStyleId } from '../src/ai/BotStyles';
 import type { World } from '../src/core/World';
 import type { Player } from '../src/entities/Player';
-import { insidePolygon } from '../src/systems/FlameRingSystem';
+import { formFireball } from '../src/systems/FlameRingSystem';
 import { addNeutral, CENTER, testWorld } from './helpers';
 
 /** A world with one bot of `style` at the center, with `mass`. */
@@ -26,8 +26,8 @@ function oneBot(style: BotStyleId, mass: number, seed = 1): { world: World; bots
 /**
  * A pyro 800 units from a heavy player that moves at `input` (its direction
  * turns slowly), for up to 15 s. Returns whether the pyro flew a flame ring,
- * whether the heavy player was inside it, and whether the pyro set it on fire
- * by a touch before any ring.
+ * whether its fireball trapped the heavy player, and whether the pyro set it
+ * on fire by a touch before any ring.
  */
 function pyroRing(seed: number, input: number): { ring: boolean; hit: boolean; burned: boolean } {
   const { world, bots, p } = oneBot('pyro', 300, seed);
@@ -42,7 +42,7 @@ function pyroRing(seed: number, input: number): { ring: boolean; hit: boolean; b
     world.step();
     for (const e of world.drainEvents()) {
       if (e.type === 'burn' && e.playerId === p.id && e.targetId === big.id) burned = true;
-      if (e.type === 'flameRing' && e.playerId === p.id) return { ring: true, hit: insidePolygon(e.points, big.x, big.y), burned };
+      if (e.type === 'fireball' && e.playerId === p.id) return { ring: true, hit: e.trapped.includes(big.id), burned };
     }
   }
   return { ring: false, hit: false, burned };
@@ -141,4 +141,37 @@ describe('bot styles', () => {
     for (let seed = 1; seed <= 10; seed++) if (pyroRing(seed, 1).burned) burned++;
     expect(burned).toBeGreaterThanOrEqual(9);
   });
+
+  it('a bot keeps out of the blast of a fireball', () => {
+    const { world, bots, p } = oneBot('grazer', 400);
+    const owner = world.createPlayer('Owner', false, 300, CENTER + 2500, CENTER);
+    // The fireball is to the right; the bot is in the reach of its blast, but not trapped.
+    const b = formFireball(world, owner, square(CENTER + 150, CENTER, 60));
+    expect(b.trapped).toEqual([]);
+    expect(150).toBeLessThan(b.reach);
+    world.step();
+    bots.update(world.dt);
+    expect(p.command.moveX).toBeLessThan(-0.5);
+  });
+
+  it('a trapped pro pushes late, so its shield holds at the blast', () => {
+    let safe = 0;
+    for (let seed = 1; seed <= 5; seed++) {
+      const { world, bots, p } = oneBot('pro', 1000, seed);
+      const owner = world.createPlayer('Owner', false, 300, CENTER + 2500, CENTER);
+      formFireball(world, owner, square(CENTER, CENTER, 200));
+      for (let i = 0; i < Math.round((world.config.fire.ring.fuse + 0.2) / world.dt); i++) {
+        bots.update(world.dt);
+        world.step();
+      }
+      // The blast takes at least a quarter.
+      if (p.mass > 900) safe++;
+    }
+    expect(safe).toBeGreaterThanOrEqual(4);
+  });
 });
+
+/** A square loop around (x, y) with half-size h. */
+function square(x: number, y: number, h: number): number[] {
+  return [x - h, y - h, x + h, y - h, x + h, y + h, x - h, y + h];
+}

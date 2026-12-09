@@ -82,6 +82,28 @@ describe('feedback planner', () => {
     expect(plan.vibrate).not.toBeNull();
   });
 
+  it('ticks for each number of a fireball countdown and booms at its blast', () => {
+    const tick = (left: number, playerId: number, trapped: number[]): GameEvent => ({
+      type: 'fireball', id: 1, playerId, x: 0, y: 0, radius: 100, reach: 250, left, trapped,
+    });
+    const planner = new FeedbackPlanner();
+    // Trapped: every number is loud, vibrates, and is a little higher than the one before.
+    const three = planner.plan([tick(3, 3, [ME])], view(), 0);
+    expect(three.sounds).toEqual([expect.objectContaining({ cue: 'fuseTick', volume: 1 })]);
+    expect(three.vibrate).not.toBeNull();
+    const pitch3 = three.sounds[0].pitch;
+    const one = planner.plan([tick(1, 3, [ME])], view(), 2);
+    expect(one.sounds[0].pitch).toBeGreaterThan(pitch3);
+    // Another player's fireball on the screen: quiet, no vibration.
+    const other = planner.plan([tick(2, 3, [4])], view(), 1);
+    expect(other.sounds).toEqual([expect.objectContaining({ cue: 'fuseTick', volume: OTHER_VOLUME })]);
+    expect(other.vibrate).toBeNull();
+    const blast: GameEvent = { type: 'fireballBlast', id: 1, playerId: ME, x: 0, y: 0, radius: 100, reach: 250, hits: 1, kills: 0 };
+    const boom = planner.plan([blast], view(), 3);
+    expect(boom.sounds).toEqual([expect.objectContaining({ cue: 'blast', volume: 1 })]);
+    expect(boom.vibrate).not.toBeNull();
+  });
+
   it('plays nothing for the local player when there is none', () => {
     const plan = new FeedbackPlanner().plan([absorb(-1, 50, Kind.Neutral, 2)], view(true, -1), 0);
     expect(plan.sounds).toHaveLength(0);

@@ -5,7 +5,8 @@ export type KillCause = 'absorbed' | 'crashed';
 
 /**
  * Things that happened in a simulation tick. The renderer and the HUD read
- * them for effects; a future server would send them to clients.
+ * them for effects; the multiplayer server sends them to the clients as JSON
+ * (networking/Room). Old clients ignore event types they do not know.
  */
 export type GameEvent =
   | {
@@ -79,9 +80,24 @@ export type GameEvent =
   /** A blazing player set player `targetId` on fire at the contact point (x, y). */
   | { type: 'burn'; playerId: number; targetId: number; x: number; y: number }
   /**
-   * A blazing player closed a loop with its flame trail and the area inside
-   * exploded. (x, y): the center of the loop. `radius`: the radius of a circle
-   * with the same area. `points`: the loop as x, y pairs in whole units.
+   * A blazing player closed a loop with its flame trail: the area becomes a
+   * fireball (the 'fireball' event follows). (x, y): the center of the loop.
+   * `radius`: the radius of a circle with the same area. `points`: the loop
+   * as x, y pairs in whole units.
    */
   | { type: 'flameRing'; playerId: number; x: number; y: number; radius: number; points: number[] }
+  /**
+   * Fireball `id` of player `playerId` counts down: it comes when the
+   * fireball forms and again at each whole second of the countdown. It shows
+   * the number Math.ceil(`left`) and explodes `left` s later (the
+   * 'fireballBlast' event). (x, y) and `radius`: the fireball. `reach`: the
+   * radius of the blast. `trapped`: the players that cannot leave it.
+   */
+  | { type: 'fireball'; id: number; playerId: number; x: number; y: number; radius: number; reach: number; left: number; trapped: number[] }
+  /**
+   * Fireball `id` exploded. The blast hurt `hits` players (within `reach` of
+   * (x, y)), and `kills` of them broke and died. The crash, burn and
+   * playerKilled events of the blast follow it.
+   */
+  | { type: 'fireballBlast'; id: number; playerId: number; x: number; y: number; radius: number; reach: number; hits: number; kills: number }
   | { type: 'spawn'; playerId: number };

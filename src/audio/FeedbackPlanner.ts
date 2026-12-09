@@ -16,6 +16,8 @@ export type Cue =
   | 'crash'
   | 'crashKill'
   | 'flameRing'
+  | 'fuseTick'
+  | 'blast'
   | 'shatter'
   | 'regroup'
   | 'levelUp'
@@ -53,7 +55,9 @@ const HAPTICS: Partial<Record<Cue, number | number[]>> = {
   burn: 25,
   crash: 30,
   crashKill: 55,
-  flameRing: [40, 30, 70],
+  flameRing: 25,
+  fuseTick: 12,
+  blast: [40, 30, 70],
   shatter: 60,
   levelUp: [25, 40, 25, 40, 50],
   push: 18,
@@ -66,7 +70,7 @@ const HIT_HAPTICS: Partial<Record<Cue, number | number[]>> = {
   burn: 60,
   crash: 50,
   crashKill: [60, 40, 90],
-  flameRing: [60, 40, 90],
+  fuseTick: 35,
   smash: 50,
 };
 
@@ -75,6 +79,8 @@ const STREAK_TIME = 0.6;
 const STREAK_MAX = 12;
 /** A neutral body of at least this share of the local mass is a big bite. */
 const BIG_BITE = 0.06;
+/** Volume of the blast of another player's fireball on the screen: an explosion is loud. */
+const BLAST_VOLUME = 0.55;
 
 /** The local player view the planner needs. */
 export interface LocalView {
@@ -138,6 +144,18 @@ export class FeedbackPlanner {
         case 'flameRing':
           if (e.playerId === id) this.mine('flameRing', 1, 1);
           else if (local.visible(e.x, e.y, e.radius)) this.other('flameRing', 1);
+          break;
+        case 'fireball': {
+          // A tick for each number of the countdown, a little higher each time.
+          const pitch = 1 + 0.12 * Math.max(0, 3 - Math.ceil(e.left - 1e-3));
+          if (id >= 0 && e.trapped.includes(id)) this.hit('fuseTick', 1, pitch);
+          else if (e.playerId === id) this.mine('fuseTick', 0.8, pitch);
+          else if (local.visible(e.x, e.y, e.radius)) this.other('fuseTick', pitch);
+          break;
+        }
+        case 'fireballBlast':
+          if (e.playerId === id) this.mine('blast', 1, 1);
+          else if (local.visible(e.x, e.y, e.reach)) this.sound('blast', BLAST_VOLUME, 1);
           break;
         case 'shatter':
           if (e.playerId === id) this.mine('shatter', 0.6 + 0.4 * e.fraction, 1);
@@ -203,8 +221,8 @@ export class FeedbackPlanner {
     this.vibe(HAPTICS[cue]);
   }
 
-  private hit(cue: Cue, volume: number): void {
-    this.sound(cue, volume, 0.9);
+  private hit(cue: Cue, volume: number, pitch = 0.9): void {
+    this.sound(cue, volume, pitch);
     this.vibe(HIT_HAPTICS[cue] ?? HAPTICS[cue]);
   }
 

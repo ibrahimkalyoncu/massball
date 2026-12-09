@@ -14,6 +14,11 @@ import { ByteReader, type ByteWriter } from './Bytes';
  * Control messages and events are JSON text. Snapshots are binary (about
  * 34 bytes per player, 28 bytes per new neutral object and 8 per move),
  * because they go out 15 times per second to every client.
+ *
+ * A new event type, or a new field of an event, needs no new
+ * PROTOCOL_VERSION: clients skip the event types they do not know. Change
+ * the version when a field goes or changes its meaning, or when the
+ * snapshot changes.
  */
 export const PROTOCOL_VERSION = 1;
 

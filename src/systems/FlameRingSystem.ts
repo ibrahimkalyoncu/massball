@@ -1,3 +1,5 @@
+import type { GameEvent } from '../core/Events';
+import type { GameConfig } from '../core/GameConfig';
 import type { World } from '../core/World';
 import { Kind, type Entity } from '../entities/Entity';
 import type { Neutral } from '../entities/Particle';
@@ -6,31 +8,77 @@ import { neutralRadius } from '../physics/MassModel';
 import { crashKill, ignite } from './FireSystem';
 
 /**
- * Flame rings (fire mode).
+ * Flame rings and their fireballs (fire mode).
  *
  * A blazing player leaves a flame trail that lasts `fire.ring.trailTime` s.
- * When its path crosses its own trail, the loop closes and the area inside
- * explodes:
- *  - the food inside flies out from the center, and natural objects heavier
- *    than a crash piece break into pieces,
- *  - a lighter player inside (one the owner could absorb) breaks into pieces
- *    and dies, like a fireball hit,
- *  - a heavier player inside loses `heavyShare` of its mass as pieces and
- *    burns (a burn-immune one only loses the pieces).
- * The pieces of the players pop out, then fly to the player that made the
- * ring (`seek*`), so it collects them. The same protections as for a
- * fireball hit apply (spawn, shield, a blazing body). After a ring the trail
- * starts again only after
- * `cooldown` s. A loop must hold at least the area of a circle with radius
- * `minRadius`, so a tight wobble does not explode.
+ * When its path crosses its own trail (or passes within `closeReach` of it),
+ * the loop closes and the area becomes a fireball: a circle at the center of
+ * the loop with the same area (at least `minRadius`). The fireball counts
+ * down `fuse` s (the 'fireball' events: 3, 2, 1), then it explodes.
+ *  - Trap: a player whose center is inside the fireball when it forms cannot
+ *    leave it until the blast. A wall at the circle edge keeps its body
+ *    inside (applyFireballWalls). The owner is never trapped, and the players
+ *    outside can go in and out.
+ *  - Blast: each player within `blastReach` fireball radii of the center
+ *    loses a share of its mass as pieces: the full share inside the fireball
+ *    (blastShare: more for a bigger fireball), less with the distance
+ *    outside, 0 at the blast edge (blastFalloff). A player inside that the
+ *    owner could absorb breaks into pieces and dies instead. A body that
+ *    touches the fireball catches fire (a burn-immune one only loses the
+ *    pieces).
+ *  - The food inside flies out from the center, and natural objects heavier
+ *    than a crash piece break into pieces.
+ * The pieces of the players pop out, then fly to the owner (`seek*`), so it
+ * collects them. If the owner died meanwhile, the pieces are plain food and
+ * nobody dies. The same protections as for a fireball hit keep a player out
+ * of the trap and the blast (spawn, the shield after a push, a blazing body):
+ * a trapped player that pushes late enough is safe at the blast. After a ring
+ * the trail starts again only after `cooldown` s. A loop must hold at least
+ * the area of a circle with radius `minRadius`, so a tight wobble does not
+ * count.
  */
+
+/** A fireball of a closed flame ring that counts down to its blast. */
+export interface Fireball {
+  id: number;
+  /** The player that closed the ring. It can die before the blast. */
+  owner: Player;
+  x: number;
+  y: number;
+  radius: number;
+  /** Radius of the blast. */
+  reach: number;
+  /** World time of the blast. */
+  explodeAt: number;
+  /** The countdown number of the last 'fireball' event. */
+  count: number;
+  /** Players that cannot leave the fireball until the blast. */
+  trapped: Player[];
+  /**
+   * For each trapped player: how far from the center its center can go. It
+   * starts where the player was when the fireball formed and closes in as the
+   * player moves inward, until the whole body is inside.
+   */
+  limits: number[];
+}
+
+/** Share of the outward speed that a trapped player keeps when it hits the wall (it bounces back). */
+const WALL_BOUNCE = 0.3;
+/** Blast shares below this do nothing (a player at the far edge of the blast). */
+const MIN_HIT_SHARE = 0.01;
+/** Time slack (s) for the countdown and the blast. */
+const EPS = 1e-6;
 
 const neighbors: number[] = [];
 const polygon: number[] = [];
 const caught: Entity[] = [];
 
-/** Records the trails and closes the loops. Runs after the fire contacts, on the new positions. */
+/**
+ * Counts down the fireballs and explodes them, records the trails and closes
+ * the loops. Runs after the fire contacts, on the new positions.
+ */
 export function updateFlameRings(world: World, dt: number): void {
+  updateFireballs(world);
   const f = world.config.fire;
   const ring = f.ring;
   if (!f.enabled || !ring.enabled) return;
@@ -58,7 +106,7 @@ export function updateFlameRings(world: World, dt: number): void {
     if (findLoop(trail, Math.PI * ring.minRadius * ring.minRadius, p.radius + ring.closeReach, polygon)) {
       trail.length = 0;
       p.ringCooldown = ring.cooldown;
-      explodeFlameRing(world, p, polygon);
+      formFireball(world, p, polygon);
     }
   }
 }
@@ -138,11 +186,40 @@ export function insidePolygon(poly: readonly number[], x: number, y: number): bo
   return inside;
 }
 
-/** The loop `poly` (x, y pairs) of player `s` explodes. */
-export function explodeFlameRing(world: World, s: Player, poly: readonly number[]): void {
+/**
+ * Share of its mass that a player inside a fireball of `radius` loses at the
+ * blast: `smallShare` at `minRadius`, up to `bigShare` at `bigRadius`.
+ */
+export function blastShare(radius: number, ring: GameConfig['fire']['ring']): number {
+  const span = ring.bigRadius - ring.minRadius;
+  const k = span > 0 ? Math.max(0, Math.min(1, (radius - ring.minRadius) / span)) : 1;
+  return ring.smallShare + (ring.bigShare - ring.smallShare) * k;
+}
+
+/**
+ * Part of the full blast share at distance `d` from the center: 1 inside the
+ * fireball (`radius`), then the square of the distance left to the blast edge
+ * (`reach`), so it falls fast near the fireball and slowly to 0 at the edge.
+ */
+export function blastFalloff(d: number, radius: number, reach: number): number {
+  if (d <= radius) return 1;
+  if (d >= reach) return 0;
+  const u = (reach - d) / (reach - radius);
+  return u * u;
+}
+
+/** True when nothing of a fireball can hurt or trap player `t` (spawn protection, the shield after a push, a blazing body). */
+function fireproof(t: Player, shield: boolean): boolean {
+  return t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0);
+}
+
+/**
+ * The loop `poly` (x, y pairs) of player `s` becomes a fireball. It traps the
+ * players inside and counts down `fuse` s; with `fuse` 0 it explodes at once.
+ */
+export function formFireball(world: World, s: Player, poly: readonly number[]): Fireball {
   const cfg = world.config;
-  const f = cfg.fire;
-  const ring = f.ring;
+  const ring = cfg.fire.ring;
   const area = polygonArea(poly);
   let minX = Infinity;
   let minY = Infinity;
@@ -172,26 +249,148 @@ export function explodeFlameRing(world: World, s: Player, poly: readonly number[
   }
   const points: number[] = new Array<number>(n);
   for (let i = 0; i < n; i++) points[i] = Math.round(poly[i]);
-  world.events.push({ type: 'flameRing', playerId: s.id, x: cx, y: cy, radius: Math.sqrt(Math.abs(area) / Math.PI), points });
+  const loopRadius = Math.sqrt(Math.abs(area) / Math.PI);
+  world.events.push({ type: 'flameRing', playerId: s.id, x: cx, y: cy, radius: loopRadius, points });
+
+  const radius = Math.max(ring.minRadius, loopRadius);
+  const fuse = Math.max(0, ring.fuse);
+  const b: Fireball = {
+    id: ++world.fireballSerial,
+    owner: s,
+    x: cx,
+    y: cy,
+    radius,
+    reach: radius * Math.max(1, ring.blastReach),
+    explodeAt: world.time + fuse,
+    count: Math.ceil(fuse - EPS),
+    trapped: [],
+    limits: [],
+  };
+  if (fuse <= 0) {
+    explodeFireball(world, b);
+    return b;
+  }
+  const shield = cfg.repulsion.shield;
+  for (const t of world.players) {
+    if (t === s || !t.alive || fireproof(t, shield)) continue;
+    const d = Math.hypot(t.x - cx, t.y - cy);
+    if (d >= radius) continue;
+    b.trapped.push(t);
+    b.limits.push(Math.max(radius - t.radius, d));
+  }
+  world.fireballs.push(b);
+  announce(world, b, fuse);
+  return b;
+}
+
+/** The 'fireball' event: the countdown shows Math.ceil(`left`). */
+function announce(world: World, b: Fireball, left: number): void {
+  const trapped: number[] = [];
+  for (const t of b.trapped) if (t.alive) trapped.push(t.id);
+  world.events.push({ type: 'fireball', id: b.id, playerId: b.owner.id, x: b.x, y: b.y, radius: b.radius, reach: b.reach, left, trapped });
+}
+
+/** Counts the fireballs down and explodes those whose fuse has burned. */
+function updateFireballs(world: World): void {
+  const list = world.fireballs;
+  if (list.length === 0) return;
+  const now = world.time;
+  let kept = 0;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    const left = b.explodeAt - now;
+    if (left <= EPS) {
+      explodeFireball(world, b);
+      continue;
+    }
+    list[kept++] = b;
+    const count = Math.ceil(left - EPS);
+    if (count < b.count) {
+      b.count = count;
+      announce(world, b, left);
+    }
+  }
+  list.length = kept;
+}
+
+/**
+ * The trapped players cannot leave their fireball: a player that goes past
+ * its limit goes back to it and bounces off a little. Runs after the
+ * collisions and the shields, so nothing pushes a trapped player out.
+ */
+export function applyFireballWalls(world: World): void {
+  const list = world.fireballs;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    const trapped = b.trapped;
+    for (let k = 0; k < trapped.length; k++) {
+      const t = trapped[k];
+      if (!t.alive) continue;
+      const dx = t.x - b.x;
+      const dy = t.y - b.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      // The wall closes in as the player moves inward, until its body is inside.
+      const limit = Math.max(0, b.radius - t.radius, Math.min(b.limits[k], d));
+      b.limits[k] = limit;
+      if (d <= limit || d < 1e-6) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      t.x = b.x + nx * limit;
+      t.y = b.y + ny * limit;
+      const vn = t.vx * nx + t.vy * ny;
+      if (vn > 0) {
+        t.vx -= nx * vn * (1 + WALL_BOUNCE);
+        t.vy -= ny * vn * (1 + WALL_BOUNCE);
+      }
+    }
+  }
+}
+
+/** Fireball `b` explodes (see the rules at the top). It does not remove `b` from world.fireballs. */
+export function explodeFireball(world: World, b: Fireball): void {
+  const cfg = world.config;
+  const f = cfg.fire;
+  const ring = f.ring;
+  const s = b.owner;
+  // A dead owner collects nothing and kills nobody.
+  const owned = s.alive;
+  const seekId = owned ? s.id : -1;
+  const R = b.radius;
+  const reach = b.reach;
+  const full = blastShare(R, ring);
+  const blast: Extract<GameEvent, { type: 'fireballBlast' }> = {
+    type: 'fireballBlast',
+    id: b.id,
+    playerId: s.id,
+    x: b.x,
+    y: b.y,
+    radius: R,
+    reach,
+    hits: 0,
+    kills: 0,
+  };
+  world.events.push(blast);
 
   const shield = cfg.repulsion.shield;
   const ratio = cfg.absorption.ratio;
   const types = cfg.neutrals.types.length;
   const rng = world.rng;
-  const half = Math.max(maxX - minX, maxY - minY) / 2;
   // Collect first: removals and new pieces outside a step flush the world and move the indices.
-  const count = world.hash.query((minX + maxX) / 2, (minY + maxY) / 2, half, neighbors);
+  const count = world.hash.query(b.x, b.y, reach, neighbors);
   caught.length = 0;
   for (let k = 0; k < count; k++) {
     const e = world.entities[neighbors[k]];
     if (!e || !e.alive || e === s) continue;
-    if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY || !insidePolygon(poly, e.x, e.y)) continue;
+    const dx = e.x - b.x;
+    const dy = e.y - b.y;
+    const limit = e.kind === Kind.Neutral ? R : reach;
+    if (dx * dx + dy * dy >= limit * limit) continue;
     caught.push(e);
   }
   for (const e of caught) {
     if (!e.alive) continue;
-    const dx = e.x - cx;
-    const dy = e.y - cy;
+    const dx = e.x - b.x;
+    const dy = e.y - b.y;
     const d = Math.sqrt(dx * dx + dy * dy);
     let nx: number;
     let ny: number;
@@ -215,14 +414,24 @@ export function explodeFlameRing(world: World, s: Player, poly: readonly number[
       continue;
     }
     const t = e as Player;
-    if (t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0)) continue;
+    if (fireproof(t, shield)) continue;
     // The pieces only pop out, then they fly to the owner of the ring.
     const pop = flight * ring.piecePop;
-    if (s.mass >= t.mass * ratio) {
-      if (!t.absorbProtected) crashKill(world, s, t, nx, ny, pop, s.id);
-    } else {
-      ignite(world, s, t, t.x, t.y, ring.heavyShare, nx, ny, pop, s.id, t.burnImmune <= 0);
+    if (d <= R && owned && s.mass >= t.mass * ratio) {
+      // Inside, and light enough for the owner: it breaks and dies (unless nobody can absorb it now).
+      if (!t.absorbProtected) {
+        crashKill(world, s, t, nx, ny, pop, seekId);
+        blast.hits++;
+        blast.kills++;
+      }
+      continue;
     }
+    const share = full * blastFalloff(d, R, reach);
+    if (share < MIN_HIT_SHARE) continue;
+    // A body that touches the fireball catches fire.
+    const burn = t.burnImmune <= 0 && d < R + t.radius;
+    ignite(world, s, t, t.x, t.y, share, nx, ny, pop, seekId, burn);
+    blast.hits++;
   }
 }
 
@@ -265,7 +474,7 @@ export function updateRingPieces(world: World): void {
   list.length = kept;
 }
 
-/** A natural object in a flame ring breaks into food pieces that fly toward (nx, ny). */
+/** A natural object in a fireball breaks into food pieces that fly toward (nx, ny). */
 function breakNeutral(world: World, body: Neutral, nx: number, ny: number, flight: number): void {
   const cfg = world.config;
   const f = cfg.fire;

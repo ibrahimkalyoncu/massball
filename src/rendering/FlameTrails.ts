@@ -5,8 +5,8 @@ import { FLAME_CORE, FLAME_DEEP, FLAME_MID, FLAME_OUTER } from './Fire';
 
 /** Seconds a point may be older than the one before it and still join it (else the trail starts again). */
 const MAX_GAP = 0.25;
-/** Seconds of the blast of a closed ring. */
-const BLAST_TIME = 0.65;
+/** Seconds of the flash of a closed ring (the loop pulls in to its fireball). */
+const BLAST_TIME = 0.45;
 /** Embers per second that rise from one trail. */
 const EMBERS_PER_SECOND = 14;
 const SMOKE_COLOR = 0x9a8fb5;
@@ -42,10 +42,10 @@ const LAYERS: readonly Layer[] = [
 const easeOut = (t: number): number => 1 - (1 - t) * (1 - t) * (1 - t);
 
 /**
- * Fire mode: the flame trail behind each blazing player, and the blast of a
- * closed flame ring. The trail is built from the drawn positions, so it looks
- * the same offline and online; the simulation keeps its own trail
- * (FlameRingSystem). Drawn under the bodies.
+ * Fire mode: the flame trail behind each blazing player, and the flash of a
+ * closed flame ring (its fireball: Fireballs). The trail is built from the
+ * drawn positions, so it looks the same offline and online; the simulation
+ * keeps its own trail (FlameRingSystem). Drawn under the bodies.
  */
 export class FlameTrails {
   readonly graphics = new Graphics();
@@ -89,7 +89,10 @@ export class FlameTrails {
     }
   }
 
-  /** A flame ring closed: the trail of its player becomes a blast. */
+  /**
+   * A flame ring closed: the trail of its player burns up, and the loop of
+   * flame pulls in to the fireball that forms at (x, y) (drawn by Fireballs).
+   */
   ring(playerId: number, x: number, y: number, radius: number, points: readonly number[], time: number, effects: Effects): void {
     const trail = this.trails.get(playerId);
     if (trail) {
@@ -104,20 +107,17 @@ export class FlameTrails {
       this.trails.set(playerId, { points: [], quietUntil: time + this.cooldown });
     }
     this.blasts.push({ points: points.slice(), x, y, age: 0 });
-    // Flames fly out from the whole loop.
+    // Flames rush in from the whole loop: a spark covers about a fifth of its start speed in its life.
     for (let i = 0; i < points.length; i += 2) {
-      const dx = points[i] - x;
-      const dy = points[i + 1] - y;
+      const dx = x - points[i];
+      const dy = y - points[i + 1];
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const speed = 220 + Math.random() * 260;
+      const speed = d * (2.2 + Math.random() * 1.6);
       const color = i % 4 === 0 ? FLAME_CORE : FLAME_OUTER;
-      effects.spark(points[i], points[i + 1], (dx / d) * speed, (dy / d) * speed, 4 + Math.random() * 4, color, 0.45 + Math.random() * 0.35);
+      effects.spark(points[i], points[i + 1], (dx / d) * speed, (dy / d) * speed, 4 + Math.random() * 4, color, 0.35 + Math.random() * 0.2);
     }
-    effects.burst(x, y, 36, 320 + radius * 2.5, 6, FLAME_MID, 0.6);
-    effects.burst(x, y, 18, 200 + radius * 1.5, 5, FLAME_CORE, 0.45);
-    effects.burst(x, y, 14, 140 + radius, 5, SMOKE_COLOR, 0.9);
-    effects.ring(x, y, radius * 0.4, radius * 1.9, 0.5, FLAME_OUTER, 8, 0.9);
-    effects.ring(x, y, radius * 0.2, radius * 1.2, 0.35, 0xffffff, 4, 0.85);
+    effects.burst(x, y, 12, 120 + radius, 5, SMOKE_COLOR, 0.7);
+    effects.ring(x, y, radius * 1.6, radius, 0.35, FLAME_OUTER, 7, 0.9);
   }
 
   /** Old points go; embers rise from the trails. */
@@ -179,15 +179,13 @@ export class FlameTrails {
     const fade = 1 - t;
     const pts = b.points;
     if (pts.length < 6) return;
-    // The inside burns: a bright flash that fades.
+    // The inside lights up: a flash that fades while the fireball grows.
     this.polygon(g, pts, b.x, b.y, 1);
-    g.fill({ color: FLAME_MID, alpha: 0.55 * fade * fade });
-    this.polygon(g, pts, b.x, b.y, 0.65 * (1 - 0.4 * t));
-    g.fill({ color: FLAME_CORE, alpha: 0.5 * fade * fade * fade });
-    // The loop of flame bursts outward.
-    this.polygon(g, pts, b.x, b.y, 1 + 0.4 * easeOut(t));
+    g.fill({ color: FLAME_MID, alpha: 0.45 * fade * fade });
+    // The loop of flame pulls in to the fireball.
+    this.polygon(g, pts, b.x, b.y, 1 - 0.25 * easeOut(t));
     g.stroke({ width: (3 + 9 * fade) / zoom, color: FLAME_OUTER, alpha: 0.9 * fade, join: 'round' });
-    this.polygon(g, pts, b.x, b.y, 1 + 0.15 * easeOut(t));
+    this.polygon(g, pts, b.x, b.y, 1 - 0.12 * easeOut(t));
     g.stroke({ width: (2 + 3 * fade) / zoom, color: 0xffffff, alpha: 0.7 * fade * fade, join: 'round' });
   }
 

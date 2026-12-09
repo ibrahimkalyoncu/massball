@@ -354,7 +354,7 @@ export class Room {
     this.eatenW.reset();
     this.eatenCount = 0;
     if (this.events.length === 0) return;
-    const r2 = area.r * area.r * 1.5;
+    const r = area.r * Math.sqrt(1.5);
     const list: [number, GameEvent][] = [];
     const tick = this.world.tick;
     for (const item of this.events) {
@@ -367,9 +367,11 @@ export class Room {
         continue;
       }
       if ('x' in e) {
+        // A fireball counts when its blast can reach the view.
+        const reach = r + ('reach' in e ? e.reach : 0);
         const dx = e.x - area.x;
         const dy = e.y - area.y;
-        if (dx * dx + dy * dy > r2) continue;
+        if (dx * dx + dy * dy > reach * reach) continue;
       }
       list.push(item);
     }
