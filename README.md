@@ -306,12 +306,12 @@ After a change to the web part, run `npm run native:sync` before a local native 
 
 `codemagic.yaml` builds the app on a Codemagic Mac, signs it and sends it to TestFlight. A push to main does not start it (the Mac minutes are limited): start it in Codemagic (Start new build > "iOS to TestFlight") or push a tag such as `v1.0.1`. The build number is the last TestFlight build + 1; the version (1.0) is `MARKETING_VERSION` in `ios/App/App.xcodeproj`.
 
-One-time setup:
+One-time setup (done on 2026-12-09; the App Store Connect API key and the distribution certificate already existed for another app of the account and are shared: Codemagic key `petim_app_store_connect`, profile `massquishy_appstore_profile`):
 
 1. **Apple Developer** > Certificates, IDs & Profiles > Identifiers > + > App IDs > App: explicit bundle ID `com.ibrahimkalyoncu.massquishy`, description "Massquishy". No capabilities are needed.
 2. **App Store Connect** > Apps > + > New App: iOS, name "Massquishy", bundle ID from step 1, SKU `massquishy`. Then App Information > copy the **Apple ID** (a number) into `APP_STORE_APPLE_ID` in `codemagic.yaml`.
 3. **App Store Connect** > Users and Access > Integrations > App Store Connect API > Team Keys > +: name "Codemagic", access "App Manager". Download the `.p8` file (only once possible) and note the Issuer ID and the Key ID.
-4. **Codemagic** > Team settings > Team integrations > Developer Portal > Manage keys: add the key with the name `massquishy_asc` (the name in `codemagic.yaml`), the Issuer ID, the Key ID and the `.p8` file.
+4. **Codemagic** > Team settings > Team integrations > Developer Portal > Manage keys: add the key with the name in `codemagic.yaml` (`integrations.app_store_connect`), the Issuer ID, the Key ID and the `.p8` file.
 5. **Codemagic** > Team settings > codemagic.yaml settings > Code signing identities > iOS certificates: generate an Apple Distribution certificate with the key from step 4 (keep the password it shows).
 6. **Apple Developer** > Profiles > +: App Store Connect (distribution) profile for the bundle ID and the certificate from step 5. Then in Codemagic > Code signing identities > iOS provisioning profiles: fetch it.
 7. **Codemagic** > Add application > GitHub > `ibrahimkalyoncu/massquishy`, configured with `codemagic.yaml`.

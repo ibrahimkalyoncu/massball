@@ -4,8 +4,9 @@
 # tag that starts with "v" (for example v1.0.1). A push to main does not start
 # it: the Mac build minutes are limited.
 #
-# One-time setup (README, "Native apps"): the App Store Connect API key named
-# "massquishy_asc" in Codemagic, the distribution certificate and the App Store
+# One-time setup (README, "Native apps", done on 2026-12-09): the App Store
+# Connect API key "petim_app_store_connect" in Codemagic (one team key for all
+# apps of the account), the distribution certificate and the App Store
 # provisioning profile of com.ibrahimkalyoncu.massquishy in Codemagic, the app
 # in App Store Connect, and its Apple ID in APP_STORE_APPLE_ID below.
 workflows:
@@ -14,14 +15,14 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     integrations:
-      app_store_connect: massquishy_asc
+      app_store_connect: petim_app_store_connect
     environment:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.ibrahimkalyoncu.massquishy
       vars:
         # The app's Apple ID: App Store Connect > the app > App Information > Apple ID.
-        APP_STORE_APPLE_ID: 0
+        APP_STORE_APPLE_ID: 6845115514
         XCODE_PROJECT: ios/App/App.xcodeproj
         XCODE_SCHEME: App
       # Capacitor 9 needs Node 24 or later and Xcode 27 or later.
