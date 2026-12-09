@@ -144,16 +144,19 @@ export function crashKill(world: World, s: Player, t: Player, nx: number, ny: nu
 /**
  * Breaks `mass` off player `t` as pieces that fly toward (nx, ny) (spread
  * `spread` rad to each side) at about `flight`. Pieces lighter than
- * `fire.dustMass` burn away instead: their mass goes to the arena pool.
+ * `fire.dustMass` burn away instead: their mass goes to the arena pool
+ * (not flame ring pieces: they become fewer, bigger pieces).
  * `seekId` >= 0: the pieces fly to that player after the blast
  * (FlameRingSystem.updateRingPieces). Returns the burned (dust) mass.
  */
 function scatterPieces(world: World, t: Player, mass: number, nx: number, ny: number, spread: number, fewest: number, flight: number, seekId = -1): number {
   const cfg = world.config;
   const f = cfg.fire;
-  const pieces = Math.max(fewest, Math.min(f.crashMaxPieces, Math.round(mass / f.crashPieceMass)));
+  let pieces = Math.max(fewest, Math.min(f.crashMaxPieces, Math.round(mass / f.crashPieceMass)));
+  // Flame ring pieces never burn away: the owner collects all of them (fewer, bigger pieces).
+  if (seekId >= 0 && mass / pieces < f.dustMass) pieces = Math.max(1, Math.floor(mass / f.dustMass));
   const each = mass / pieces;
-  if (each < f.dustMass) {
+  if (each < f.dustMass && seekId < 0) {
     world.arenaMassPool += mass;
     return mass;
   }

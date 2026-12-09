@@ -18,8 +18,8 @@ import { crashKill, ignite } from './FireSystem';
  *  - Trap: a player whose center is inside the fireball when it forms cannot
  *    leave it until the blast. A wall at the circle edge keeps its body
  *    inside (applyFireballWalls). The owner and a player with spawn
- *    protection are never trapped, and the players outside can go in and
- *    out.
+ *    protection are never trapped (they move freely). The wall also keeps
+ *    the players outside out: nobody can come into a fireball.
  *  - Blast: each player within `blastReach` fireball radii of the center
  *    loses a share of its mass as pieces: the full share inside the fireball
  *    (blastShare: more for a bigger fireball), less with the distance
@@ -58,6 +58,8 @@ export interface Fireball {
   count: number;
   /** Players that cannot leave the fireball until the blast. */
   trapped: Player[];
+  /** Players inside when it formed that are not trapped (the owner, spawn protection): no wall for them. */
+  free: Player[];
   /**
    * For each trapped player: how far from the center its center can go. It
    * starts where the player was when the fireball formed and closes in as the
@@ -268,6 +270,7 @@ export function formFireball(world: World, s: Player, poly: readonly number[]): 
     explodeAt: world.time + fuse,
     count: Math.ceil(fuse - EPS),
     trapped: [],
+    free: [],
     limits: [],
   };
   if (fuse <= 0) {
@@ -275,9 +278,13 @@ export function formFireball(world: World, s: Player, poly: readonly number[]): 
     return b;
   }
   for (const t of world.players) {
-    if (t === s || !t.alive || t.spawnProtection > 0) continue;
+    if (!t.alive) continue;
     const d = Math.hypot(t.x - cx, t.y - cy);
     if (d >= radius) continue;
+    if (t === s || t.spawnProtection > 0) {
+      b.free.push(t);
+      continue;
+    }
     b.trapped.push(t);
     b.limits.push(Math.max(radius - t.radius, d));
   }
@@ -318,8 +325,10 @@ function updateFireballs(world: World): void {
 
 /**
  * The trapped players cannot leave their fireball: a player that goes past
- * its limit goes back to it and bounces off a little. Runs after the
- * collisions and the shields, so nothing pushes a trapped player out.
+ * its limit goes back to it and bounces off a little. The players outside
+ * cannot come in: a body that touches the fireball goes back out to its
+ * edge and bounces off. Runs after the collisions and the shields, so
+ * nothing pushes a trapped player out or another player in.
  */
 export function applyFireballWalls(world: World): void {
   const list = world.fireballs;
@@ -344,6 +353,27 @@ export function applyFireballWalls(world: World): void {
       if (vn > 0) {
         t.vx -= nx * vn * (1 + WALL_BOUNCE);
         t.vy -= ny * vn * (1 + WALL_BOUNCE);
+      }
+    }
+    // Nobody comes in from outside.
+    const players = world.players;
+    for (let k = 0; k < players.length; k++) {
+      const p = players[k];
+      if (!p.alive || trapped.includes(p) || b.free.includes(p)) continue;
+      const dx = p.x - b.x;
+      const dy = p.y - b.y;
+      const edge = b.radius + p.radius;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= edge * edge) continue;
+      const d = Math.sqrt(d2);
+      const nx = d > 1e-6 ? dx / d : 1;
+      const ny = d > 1e-6 ? dy / d : 0;
+      p.x = b.x + nx * edge;
+      p.y = b.y + ny * edge;
+      const vn = p.vx * nx + p.vy * ny;
+      if (vn < 0) {
+        p.vx -= nx * vn * (1 + WALL_BOUNCE);
+        p.vy -= ny * vn * (1 + WALL_BOUNCE);
       }
     }
   }

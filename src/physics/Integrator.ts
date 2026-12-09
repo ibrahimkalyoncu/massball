@@ -1,6 +1,7 @@
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
+import type { Neutral } from '../entities/Particle';
 
 /**
  * Semi-implicit Euler with exponential damping:
@@ -17,6 +18,8 @@ export function integrate(world: World, dt: number): void {
   const neutralDamp = Math.exp(-cfg.movement.neutralDrag * dt);
   const neutralMax = cfg.movement.neutralMaxSpeed;
   const playerMax = cfg.movement.playerMaxSpeed;
+  // Flame ring pieces fly to their owner (FlameRingSystem): they can catch it at full boost.
+  const seekMax = playerMax + cfg.fire.ring.seekSpeed;
 
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
@@ -40,7 +43,7 @@ export function integrate(world: World, dt: number): void {
       maxSpeed = p.pushedTimer > 0 ? Math.max(playerMax, p.pushedMaxSpeed) : playerMax;
     } else {
       damp = neutralDamp;
-      maxSpeed = neutralMax;
+      maxSpeed = (e as Neutral).seekId >= 0 ? Math.max(neutralMax, seekMax) : neutralMax;
     }
 
     let vx = (e.vx + ax * dt) * damp;

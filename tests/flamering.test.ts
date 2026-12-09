@@ -226,7 +226,7 @@ describe('fireball', () => {
     expect(formFireball(world, s, square(CENTER, CENTER, 10)).radius).toBe(ring.minRadius);
   });
 
-  it('a trapped player cannot leave until the blast; the owner and the players outside go in and out', () => {
+  it('a trapped player cannot leave until the blast, nobody comes in from outside, and the owner goes freely', () => {
     const world = testWorld(noGravity);
     const s = world.createPlayer('s', true, 1000, CENTER - 40, CENTER);
     const trapped = world.createPlayer('trapped', true, 3000, CENTER + 60, CENTER);
@@ -247,9 +247,10 @@ describe('fireball', () => {
     // The wall keeps the body of the trapped player inside the fireball.
     expect(farthest).toBeLessThanOrEqual(b.radius - trapped.radius + 1e-6);
     expect(trapped.x - b.x).toBeGreaterThan(b.radius - trapped.radius - 5);
-    // The owner flew out, and the other player came in.
+    // The owner flew out; the other player stopped at the edge (it bounced off).
     expect(Math.hypot(s.x - b.x, s.y - b.y)).toBeGreaterThan(b.radius + s.radius);
-    expect(deepest).toBeLessThan(b.radius);
+    expect(deepest).toBeGreaterThanOrEqual(b.radius + outside.radius - 1e-6);
+    expect(deepest).toBeLessThan(b.radius + outside.radius + 20);
     // After the blast the trapped player can go.
     untilBlast(world);
     for (let i = 0; i < Math.round(1 / world.dt); i++) world.step();
@@ -260,15 +261,19 @@ describe('fireball', () => {
     const world = testWorld(noGravity);
     const ring = world.config.fire.ring;
     const s = world.createPlayer('s', true, 1000, CENTER - 1500, CENTER);
-    const b = formFireball(world, s, square(CENTER, CENTER, 150));
-    world.drainEvents();
-    const R = b.radius;
+    // The radius of the fireball of this square; the players are there when it forms.
+    const R = Math.max(ring.minRadius, Math.sqrt((300 * 300) / Math.PI));
     const at = [0, 1.5, 2, ring.blastReach * 1.05];
-    // At different angles, so that the bodies do not touch.
+    // At different angles, so that the bodies do not touch; the outer ones do not touch the fireball.
     const players = at.map((k, i) => {
       const a = (i * Math.PI * 2) / 3;
       return world.createPlayer(`p${i}`, true, 4000, CENTER + R * k * Math.cos(a), CENTER + R * k * Math.sin(a));
     });
+    const b = formFireball(world, s, square(CENTER, CENTER, 150));
+    world.drainEvents();
+    expect(b.radius).toBeCloseTo(R, 6);
+    expect(b.trapped).toEqual([players[0]]);
+    expect(R * 1.5 - R).toBeGreaterThan(players[1].radius);
     const before = world.totalMass();
     const events = untilBlast(world);
     const full = blastShare(R, ring);
@@ -424,6 +429,32 @@ describe('fireball', () => {
     // The owner caught nearly all of them; the heavy player got none back.
     expect(s.mass - ownerBefore).toBeGreaterThan(broken * 0.85);
     expect(heavy.mass).toBeLessThan(3000 - broken * 0.95);
+    expect(world.totalMass()).toBeCloseTo(total, 3);
+  });
+
+  it('the pieces of a small player never burn away: the owner collects them while it flies on at full boost', () => {
+    const world = testWorld(noGravity);
+    const s = world.createPlayer('s', true, 1500, CENTER - 600, CENTER);
+    // 120 mass: 8 crash pieces of 15 would burn away as dust; ring pieces do not.
+    const small = world.createPlayer('small', true, 120, CENTER + 30, CENTER);
+    formFireball(world, s, square(CENTER, CENTER, 200));
+    const total = world.totalMass();
+    s.command.moveY = 1;
+    s.command.boost = true;
+    untilBlast(world);
+    expect(small.alive).toBe(false);
+    const pieces = world.ringPieces.slice();
+    expect(pieces.length).toBeGreaterThan(0);
+    for (const n of pieces) expect(n.mass).toBeGreaterThanOrEqual(world.config.fire.dustMass);
+    const caught = pieces.reduce((m, n) => m + n.mass, 0);
+    expect(caught).toBeCloseTo(120, 6);
+    const eaten = new Set<number>();
+    for (let i = 0; i < Math.round(world.config.fire.ring.seekTime / world.dt); i++) {
+      world.step();
+      for (const e of world.drainEvents()) if (e.type === 'absorb' && e.absorberId === s.id) eaten.add(e.preyId);
+    }
+    // It caught them all, far away and at full speed (no other player is there).
+    expect(pieces.every((n) => eaten.has(n.id))).toBe(true);
     expect(world.totalMass()).toBeCloseTo(total, 3);
   });
 
