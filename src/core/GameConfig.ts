@@ -363,11 +363,11 @@ export interface GameConfig {
      */
     wellHeatTime: number;
     /**
-     * A player also heats up above this share of its own top speed with
-     * boost, when that is lower than igniteSpeed: so a slow, heavy player
-     * catches fire at its own full speed too. 0 = off (igniteSpeed only).
+     * Seconds of boost until a player catches fire, the same for every mass
+     * and speed (the speed does not count while it boosts). 0 = off: then
+     * boost heats only with the speed (igniteSpeed, wellHeatTime).
      */
-    topSpeedShare: number;
+    boostIgniteTime: number;
     /** True: while a blazing player holds boost, its flame does not burn down. */
     boostKeepsFlame: boolean;
     /**
@@ -734,7 +734,7 @@ export function createConfig(): GameConfig {
       heatSpread: 100,
       coolDownTime: 0.6,
       wellHeatTime: 0.4,
-      topSpeedShare: 0.9,
+      boostIgniteTime: 0.5,
       boostKeepsFlame: true,
       burnOutTime: 2.5,
       burnTime: 3.5,

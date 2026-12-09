@@ -49,8 +49,8 @@ const LESSONS: Record<TutorialStep, Lesson> = {
   fire: {
     title: 'Catch fire',
     task: [
-      'Hold Boost and fly straight at Giant. At top speed you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
-      'Hold Space and fly straight at Giant. At top speed you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
+      'Hold Boost and fly straight at Giant. After half a second you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
+      'Hold Space and fly straight at Giant. After half a second you catch fire: nothing pulls or absorbs you, and your hit burns Giant!',
     ],
     success: 'It burns! Pieces break off, and it loses more mass while it burns. Hit a lighter slime on fire and it breaks apart.',
     button: 'btn-boost',

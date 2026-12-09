@@ -224,10 +224,10 @@ export class BotBrain {
         else this.charge = 0;
       }
     }
-    // A bot catches fire at full speed with boost: above igniteSpeed, or above fire.topSpeedShare of its own top speed.
+    // Boost lights every bot after fire.boostIgniteTime s; without it, only a fast enough bot catches fire.
     const canIgnite =
       fire.enabled &&
-      (fire.topSpeedShare > 0 || playerMaxSpeed(p.mass, cfg) * cfg.boost.speedMultiplier >= fire.igniteSpeed * 1.03) &&
+      (fire.boostIgniteTime > 0 || playerMaxSpeed(p.mass, cfg) * cfg.boost.speedMultiplier >= fire.igniteSpeed * 1.03) &&
       p.mass > cfg.mass.min + 15;
 
     // Absorbing a player shatters the absorber for a while. Skip the meal if

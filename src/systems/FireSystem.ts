@@ -24,8 +24,8 @@ import { refreshPlayerDerived } from './CompressionSystem';
  *    the hit player can take them back only after `emberImmune` s. Pieces
  *    and embers lighter than `dustMass` burn away: their mass goes back to
  *    the arena.
- * A player that is slower than igniteSpeed even with boost (a heavy one)
- * heats up above `topSpeedShare` of its own top speed with boost instead. A
+ * Boost heats every player the same: after `boostIgniteTime` s of boost it
+ * catches fire, whatever its mass and speed (a heavy, slow player too). A
  * blazing player that holds boost keeps its flame (`boostKeepsFlame`). When
  * it lets go and slows down, the flame burns down and goes out after
  * `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
@@ -46,9 +46,17 @@ export function updateHeat(world: World, dt: number): void {
       p.heat = 1;
       continue;
     }
-    // Heavy players catch fire at their own full speed (with boost).
-    const top = f.topSpeedShare > 0 ? f.topSpeedShare * p.maxSpeed * world.config.boost.speedMultiplier : Infinity;
-    const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - Math.min(f.igniteSpeed, top);
+    // Boost: on fire after boostIgniteTime s, the same for every player.
+    if (p.boosting && f.boostIgniteTime > 0) {
+      p.heat = Math.min(1, p.heat + dt / f.boostIgniteTime);
+      if (!p.blazing && p.heat >= 1 - 1e-9) {
+        p.heat = 1;
+        p.blazing = true;
+        world.events.push({ type: 'fire', playerId: p.id, x: p.x, y: p.y, on: true });
+      }
+      continue;
+    }
+    const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
     // Thrown by a push: the speed neither heats it nor lets the flame burn down.
     const over = p.pushedTimer > 0 ? Math.min(0, speedOver) : speedOver;
     // Boost against a predator's pull that traps the player heats up too, at any speed: boost lights the escape.
