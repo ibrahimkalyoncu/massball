@@ -302,6 +302,17 @@ In the native apps:
 
 After a change to the web part, run `npm run native:sync` before a local native build. Codemagic runs it itself. `npm run icons` writes the native icons and launch images.
 
+**Forced update (iOS).** The app carries its own copy of the web part, so a push to main does not change it. When the app starts and each time it comes back to the front, `core/AppUpdate.ts` asks the App Store (iTunes lookup, no key) for the version of the live release. When that version is newer than the installed one, a screen covers the game and its button opens the App Store page (`ui/UpdateScreen.ts`). Builds in App Review and TestFlight are never older than the live release, so they are not stopped. Without network or an answer from Apple, the game runs. `?updatescreen` shows the screen in a browser (look test). When the server closes a connection for an old `PROTOCOL_VERSION`, the app says "update the app" instead of "reload the page" and plays solo.
+
+**What needs a new app version.** Server changes (`npm run server:deploy`) reach all players at once. Every change of the web part (game rules on the device, look, UI, tutorial, sound) reaches the app players only with a new app version:
+
+1. Increase `MARKETING_VERSION` in `ios/App/App.xcodeproj` (for example 1.0 → 1.1) and push.
+2. Start the Codemagic build (see below). The build goes to TestFlight.
+3. App Store Connect > the app > + (next to "iOS App") > the new version: add the build, write "What's New", then Add for Review and Submit. App Review usually takes 1-2 days.
+4. When Apple releases the version, older apps show the update screen.
+
+Change `PROTOCOL_VERSION` only together with an app release: until they update, older apps can play solo only.
+
 ### iOS builds (Codemagic, no Mac needed)
 
 `codemagic.yaml` builds the app on a Codemagic Mac, signs it and sends it to TestFlight. A push to main does not start it (the Mac minutes are limited): start it in Codemagic (Start new build > "iOS to TestFlight") or push a tag such as `v1.0.1`. The build number is the last TestFlight build + 1; the version (1.0) is `MARKETING_VERSION` in `ios/App/App.xcodeproj`.
@@ -316,7 +327,9 @@ One-time setup (done on 2026-12-09; the App Store Connect API key and the distri
 6. **Apple Developer** > Profiles > +: App Store Connect (distribution) profile for the bundle ID and the certificate from step 5. Then in Codemagic > Code signing identities > iOS provisioning profiles: fetch it.
 7. **Codemagic** > Add application > GitHub > `ibrahimkalyoncu/massquishy`, configured with `codemagic.yaml`.
 
-The store page needs a privacy policy URL: https://ibrahimkalyoncu.github.io/massquishy/privacy.html (`public/privacy.html`). For the leaderboards the server saves the points of online lives with the player name and a random key of the device (`massball.playerKey`); no account, no personal data. App Store "App Privacy": check "Other User Content" (the player name, shown on the leaderboards) and "Gameplay Content"; not linked to the user's identity, no tracking.
+The store page needs a privacy policy URL: https://ibrahimkalyoncu.github.io/massquishy/privacy.html (`public/privacy.html`). For the leaderboards the server saves the points of online lives with the player name and a random key of the device (`massball.playerKey`); no account, no personal data. App Store "App Privacy": check "Identifiers > User ID" (the player name, a screen name shown on the leaderboards, and the random key) and "User Content > Gameplay Content" (the points); purpose App Functionality only, not linked to the user's identity, no tracking.
+
+The App Store page texts (English, Turkish, Spanish for Mexico and for Spain) and the screenshots are in App Store Connect. The screenshots are 2622 x 1206 px (iPhone 6.3", landscape), taken from the live game in a 956 x 440 px touch browser window at device pixel ratio 3 with `?debug&dpr=3` (2868 x 1320 px) and then scaled down. App Store Connect uses them for all iPhone sizes and languages.
 
 ### Android
 

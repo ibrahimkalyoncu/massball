@@ -8,6 +8,7 @@ import type { GameConfig } from './GameConfig';
  *   ?dpr=2                      render resolution limit
  *   ?tutorial                   start with the tutorial, also after it was seen
  *   ?server=http://localhost:8787   another multiplayer server (local test); ?server=off: none
+ *   ?updatescreen               show the forced update screen of the iOS app (look test)
  */
 export interface GameOptions {
   server?: string;
@@ -18,6 +19,7 @@ export interface GameOptions {
   seed?: number;
   dpr?: number;
   tutorial?: boolean;
+  updateScreen?: boolean;
 }
 
 export function readUrlOptions(search: string): GameOptions {
@@ -37,6 +39,7 @@ export function readUrlOptions(search: string): GameOptions {
     seed: num('seed', 0, 2 ** 31),
     dpr: num('dpr', 0.5, 4),
     tutorial: params.has('tutorial'),
+    updateScreen: params.has('updatescreen'),
   };
 }
 

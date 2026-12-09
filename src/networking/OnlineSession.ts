@@ -1,4 +1,5 @@
 import type { GameConfig } from '../core/GameConfig';
+import { isNativeApp } from '../core/Platform';
 import { clearOneShots, type PlayerCommand } from '../input/PlayerCommand';
 import {
   Buttons,
@@ -28,6 +29,11 @@ function socketUrl(base: string, path: string): string {
   const url = new URL(path, base);
   url.protocol = url.protocol === 'https:' ? 'wss:' : url.protocol === 'http:' ? 'ws:' : url.protocol;
   return url.toString();
+}
+
+/** The text for a server that speaks a newer protocol: a page reloads, an app must update. */
+function newVersionText(): string {
+  return isNativeApp ? t('err.update') : t('err.version');
 }
 
 /** Humans in the online room, or null when the server does not answer. */
@@ -114,7 +120,7 @@ export class OnlineSession {
           session.handleClose(e.code, e.reason);
           return;
         }
-        fail(e.code === CloseCode.Version ? t('err.version') : e.reason || t('err.unreachable'));
+        fail(e.code === CloseCode.Version ? newVersionText() : e.reason || t('err.unreachable'));
       });
     });
   }
@@ -194,7 +200,7 @@ export class OnlineSession {
     this.closed = true;
     const text =
       code === CloseCode.Version
-        ? 'A new version is out: reload the page'
+        ? newVersionText()
         : code === CloseCode.Full
           ? t('err.full')
           : reason || t('err.lost');

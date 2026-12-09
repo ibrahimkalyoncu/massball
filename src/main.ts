@@ -1,9 +1,11 @@
 import './style.css';
 import { Game } from './core/Game';
+import { APP_STORE_URL, watchForAppUpdate } from './core/AppUpdate';
 import { fixIosHomeScreenHeight, isNativeApp } from './core/Platform';
 import { readUrlOptions } from './core/UrlOptions';
 import { registerServiceWorker } from './pwa/registerSW';
 import { getLang, t } from './ui/i18n';
+import { showUpdateScreen } from './ui/UpdateScreen';
 
 /** True for a touch in a menu panel that is too tall for the screen: that panel can scroll. */
 function inScrollablePanel(target: EventTarget | null): boolean {
@@ -42,7 +44,8 @@ async function main(): Promise<void> {
   fixIosHomeScreenHeight();
   const root = document.getElementById('app');
   if (!root) throw new Error('#app is missing');
-  const game = new Game(root, readUrlOptions(window.location.search));
+  const options = readUrlOptions(window.location.search);
+  const game = new Game(root, options);
   try {
     await game.init();
   } catch (err) {
@@ -51,6 +54,9 @@ async function main(): Promise<void> {
   }
   // The native apps carry their files inside: no offline cache needed.
   if (!isNativeApp) registerServiceWorker();
+  // An iOS app older than the App Store release cannot be played.
+  watchForAppUpdate((release) => showUpdateScreen(root, release.url));
+  if (options.updateScreen) showUpdateScreen(root, APP_STORE_URL);
 }
 
 void main();
