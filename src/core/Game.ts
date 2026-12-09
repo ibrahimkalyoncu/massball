@@ -577,8 +577,10 @@ export class Game {
     this.sound.play(this.feedback.death());
     this.closeMenu();
     const score = scoreLife(deathStats(info), this.cfg.score);
+    // Read the saved values again: another tab of the game can have added points.
+    this.bestScore = Math.max(this.bestScore, loadCount(BEST_SCORE_KEY));
     const newBest = score.total > this.bestScore;
-    this.points += score.total;
+    this.points = Math.max(this.points, loadCount(POINTS_KEY)) + score.total;
     saveCount(POINTS_KEY, this.points);
     if (newBest) {
       this.bestScore = score.total;
