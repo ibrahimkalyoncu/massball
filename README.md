@@ -326,6 +326,9 @@ One-time setup (done on 2026-12-09; the App Store Connect API key and the distri
 5. **Codemagic** > Team settings > codemagic.yaml settings > Code signing identities > iOS certificates: generate an Apple Distribution certificate with the key from step 4 (keep the password it shows).
 6. **Apple Developer** > Profiles > +: App Store Connect (distribution) profile for the bundle ID and the certificate from step 5. Then in Codemagic > Code signing identities > iOS provisioning profiles: fetch it.
 7. **Codemagic** > Add application > GitHub > `ibrahimkalyoncu/massquishy`, configured with `codemagic.yaml`.
+8. **Codemagic** > the app > Webhooks > Update webhook. Without the repository webhook, a `v*` tag does not start a build.
+
+On the free plan a build can wait some time for a Mac (status "waiting") before it starts.
 
 The store page needs a privacy policy URL: https://ibrahimkalyoncu.github.io/massquishy/privacy.html (`public/privacy.html`). For the leaderboards the server saves the points of online lives with the player name and a random key of the device (`massball.playerKey`); no account, no personal data. App Store "App Privacy": check "Identifiers > User ID" (the player name, a screen name shown on the leaderboards, and the random key) and "User Content > Gameplay Content" (the points); purpose App Functionality only, not linked to the user's identity, no tracking.
 
