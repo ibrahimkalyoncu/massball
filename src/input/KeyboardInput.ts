@@ -5,6 +5,10 @@ const KEY_ACTIONS: Record<string, AbilityAction> = {
   KeyK: 'repulse',
 };
 
+const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+/** Pixels the mouse must move to steer again after a movement key. */
+const MOUSE_WAKE = 12;
+
 /**
  * Desktop input: WASD / arrow keys, mouse steering (the player moves toward
  * the pointer), hold Space / Shift / left mouse button to boost, and E or the
@@ -16,8 +20,14 @@ export class KeyboardInput {
   private mouseBoost = false;
   mouseX = 0;
   mouseY = 0;
-  /** True after the mouse moved over the game; WASD takes over while keys are held. */
+  /**
+   * True after the mouse moved over the game. A movement key turns it off:
+   * then the keys steer until the mouse moves again (more than
+   * MOUSE_WAKE px), so a resting pointer does not pull the player.
+   */
   mouseActive = false;
+  private anchorX = 0;
+  private anchorY = 0;
 
   constructor(canvas: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -27,6 +37,7 @@ export class KeyboardInput {
       if (e.pointerType !== 'mouse') return;
       this.mouseX = e.clientX;
       this.mouseY = e.clientY;
+      if (!this.mouseActive && Math.hypot(e.clientX - this.anchorX, e.clientY - this.anchorY) < MOUSE_WAKE) return;
       this.mouseActive = true;
     });
     canvas.addEventListener('pointerdown', (e) => {
@@ -52,6 +63,12 @@ export class KeyboardInput {
     if (this.typing()) return;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     this.keys.add(e.code);
+    if (MOVE_KEYS.has(e.code)) {
+      // The keys steer now; the mouse only takes over when it moves again.
+      this.mouseActive = false;
+      this.anchorX = this.mouseX;
+      this.anchorY = this.mouseY;
+    }
     const action = KEY_ACTIONS[e.code];
     if (action && !e.repeat) this.queued.add(action);
   };
