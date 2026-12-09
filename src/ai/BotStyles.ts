@@ -151,7 +151,10 @@ export const BOT_STYLES: Readonly<Record<BotStyleId, BotStyle>> = {
     daydream: 0,
     names: ['Vulture', 'Leftovers', 'Crow', 'Hyena', 'Sneaky', 'Magpie', 'Jackal', 'Raccoon'],
   },
-  /** An expert: fast and exact, uses every move, flies flame rings. */
+  /**
+   * An expert: fast and exact, careful, and it does not spend mass on fire
+   * runs (with the fireball rule, pros that flew rings did worse).
+   */
   pro: {
     id: 'pro',
     skill: [0.88, 1],
@@ -164,7 +167,7 @@ export const BOT_STYLES: Readonly<Record<BotStyleId, BotStyle>> = {
     boostUse: 0.7,
     pushUse: 1.2,
     fireLust: 2,
-    ringMaker: true,
+    ringMaker: false,
     pickyFire: true,
     wander: 0,
     scavenge: 0.6,
