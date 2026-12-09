@@ -1,4 +1,6 @@
 import type { GameEvent, KillCause } from '../core/Events';
+import { LIFE_STAT_KEYS, lifeStats, type LifeStats } from '../core/Score';
+import type { World } from '../core/World';
 import type { Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import type { StoneItem } from '../systems/StoneSystem';
@@ -46,6 +48,57 @@ export interface DeathInfo {
   /** Players absorbed or crashed. */
   kills: number;
   timeAlive: number;
+  /**
+   * The stats of the life, for the score (core/Score). The client computes
+   * the score itself with the same function and config. A server from before
+   * the score does not send them: see deathStats().
+   */
+  stats?: LifeStats;
+}
+
+/**
+ * The death info of `victim`, which `killer` killed in the last
+ * world.step(). Call it after the step: then the life stats of the step are
+ * complete (StatsSystem runs at its end).
+ */
+export function deathInfo(world: World, victim: Player, killer: Player, cause: KillCause): DeathInfo {
+  // Kills happen inside the step, at the time the step started.
+  const stats = lifeStats(victim, world.time - world.dt);
+  return {
+    killerName: killer.name,
+    cause,
+    killerColor: killer.color,
+    maxMass: victim.stats.maxMass,
+    maxLevel: victim.stats.maxLevel,
+    levels: world.config.compression.enabled,
+    kills: stats.kills,
+    timeAlive: stats.timeAlive,
+    stats,
+  };
+}
+
+/**
+ * The life stats of a death message. The values from the network are
+ * checked (a bad value counts as 0). Without `stats` (a server from before
+ * the score), the stats come from the older fields, without rank, king time,
+ * bites, burns and crashes.
+ */
+export function deathStats(info: DeathInfo): LifeStats {
+  const raw: unknown = info.stats;
+  const out: LifeStats = { peakMass: 0, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0 };
+  if (raw && typeof raw === 'object') {
+    const fields = raw as Partial<Record<keyof LifeStats, unknown>>;
+    for (const key of LIFE_STAT_KEYS) out[key] = cleanNumber(fields[key]);
+    return out;
+  }
+  out.peakMass = Math.round(cleanNumber(info.maxMass));
+  out.timeAlive = cleanNumber(info.timeAlive);
+  out.kills = cleanNumber(info.kills);
+  return out;
+}
+
+function cleanNumber(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 /** The parts of a player that never change. */

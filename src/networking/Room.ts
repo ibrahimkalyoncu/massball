@@ -10,6 +10,7 @@ import { ByteWriter } from './Bytes';
 import {
   Buttons,
   CloseCode,
+  deathInfo,
   encodeText,
   neutralFlags,
   PROTOCOL_VERSION,
@@ -97,8 +98,11 @@ export class Room {
   private readonly clients = new Set<RoomClient>();
   /** Events since the last snapshot, with their tick. */
   private events: [number, GameEvent][] = [];
-  /** Death messages of this tick: they go out after the step, before the events. */
-  private died: { client: RoomClient; text: string }[] = [];
+  /**
+   * Deaths of this tick. The messages go out after the step (then the life
+   * stats of the step are complete), before the events.
+   */
+  private died: { client: RoomClient; victim: Player; killer: Player; cause: KillCause }[] = [];
   private readonly shared = new ByteWriter();
   private readonly out = new ByteWriter(16384);
   private readonly fullW = new ByteWriter(8192);
@@ -257,23 +261,7 @@ export class Room {
       if (c.playerId !== victim.id) continue;
       c.playerId = -1;
       c.spectateId = killer.id;
-      // Kills happen inside world.step(): the step ends on the next tick.
-      const text = encodeText({
-        t: 'died',
-        tick: this.world.tick + 1,
-        killerId: killer.id,
-        info: {
-          killerName: killer.name,
-          cause,
-          killerColor: killer.color,
-          maxMass: victim.stats.maxMass,
-          maxLevel: victim.stats.maxLevel,
-          levels: this.world.config.compression.enabled,
-          kills: victim.stats.kills,
-          timeAlive: this.world.time - victim.stats.spawnTime,
-        },
-      });
-      this.died.push({ client: c, text });
+      this.died.push({ client: c, victim, killer, cause });
     }
     this.updateBotTarget();
   }
@@ -304,7 +292,11 @@ export class Room {
       }
     }
     if (spawned.length > 0) this.broadcastText({ t: 'players', list: spawned });
-    for (const d of this.died) if (this.clients.has(d.client)) d.client.conn.send(d.text);
+    // The tick of a death is the tick its step ended on.
+    for (const d of this.died) {
+      if (!this.clients.has(d.client)) continue;
+      d.client.conn.send(encodeText({ t: 'died', tick, killerId: d.killer.id, info: deathInfo(world, d.victim, d.killer, d.cause) }));
+    }
     this.died.length = 0;
     if (tick % this.options.snapshotEvery === 0) this.sendSnapshots();
   }

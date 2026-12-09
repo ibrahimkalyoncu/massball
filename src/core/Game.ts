@@ -10,6 +10,7 @@ import { clearCommand, createCommand } from '../input/PlayerCommand';
 import { savedSteering, saveSteering, type Steering } from '../input/Steering';
 import { LocalTransport } from '../networking/LocalTransport';
 import { ConnectionError, fetchOnlineCount, OnlineSession } from '../networking/OnlineSession';
+import { deathInfo, deathStats } from '../networking/Protocol';
 import { serverAddress } from '../networking/ServerAddress';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
 import { getCompressionLevel } from '../physics/MassModel';
@@ -18,12 +19,13 @@ import { populateArena } from '../systems/SpawnSystem';
 import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
 import { Hud } from '../ui/Hud';
-import { Screens, type DeathInfo } from '../ui/Screens';
+import { Screens, type DeathInfo, type DeathScore } from '../ui/Screens';
 import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent, KillCause } from './Events';
 import { createConfig, type GameConfig } from './GameConfig';
 import { GameLoop } from './GameLoop';
 import { onBackButton } from './Platform';
+import { scoreLife } from './Score';
 import { applyOptions, type GameOptions } from './UrlOptions';
 import { World } from './World';
 
@@ -64,6 +66,27 @@ function saveOnline(on: boolean): void {
     localStorage.setItem(MODE_KEY, on ? 'online' : 'solo');
   } catch {
     // Private mode: the choice lasts until the page closes.
+  }
+}
+
+/** The points total of all lives (the shop will use it) and the best score of one life. */
+const POINTS_KEY = 'massball.points';
+const BEST_SCORE_KEY = 'massball.bestScore';
+
+function loadCount(key: string): number {
+  try {
+    const v = Number(localStorage.getItem(key));
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveCount(key: string, value: number): void {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Private mode: the points last until the page closes.
   }
 }
 
@@ -121,6 +144,11 @@ export class Game {
   private readonly localCommand = createCommand();
   private spectateId = -1;
   private deathInfo: DeathInfo | null = null;
+  private deathScore: DeathScore | null = null;
+  /** Solo: the local player died in this step; the death info comes after the step. */
+  private pendingDeath: { victim: Player; killer: Player; cause: KillCause } | null = null;
+  private points = loadCount(POINTS_KEY);
+  private bestScore = loadCount(BEST_SCORE_KEY);
   private deathTimer = 0;
   private readonly view: ViewTarget = { x: 0, y: 0, halfHeight: 300 };
   private snapCamera = true;
@@ -224,6 +252,7 @@ export class Game {
       this.screens.setControlsHandler(() => this.toggleSteering());
       this.setSteering(savedSteering());
     }
+    this.screens.setPoints(this.points, this.bestScore);
     this.tutorialOverlay.setHandlers(
       () => this.endTutorial(),
       () => this.endTutorial(),
@@ -324,6 +353,7 @@ export class Game {
     this.localId = -1;
     this.spectateId = -1;
     this.deathInfo = null;
+    this.deathScore = null;
     this.setState('menu');
     this.showStart();
   }
@@ -380,6 +410,7 @@ export class Game {
     }
     this.localId = -1;
     this.deathInfo = null;
+    this.deathScore = null;
     this.setState('menu');
     this.showStart();
   }
@@ -410,6 +441,7 @@ export class Game {
     const p = this.transport.join(name);
     this.localId = p.id;
     this.deathInfo = null;
+    this.deathScore = null;
     this.snapCamera = true;
     this.screens.hideAll();
     this.setState('playing');
@@ -463,6 +495,7 @@ export class Game {
     this.localId = -1;
     this.spectateId = -1;
     this.deathInfo = null;
+    this.deathScore = null;
     this.snapCamera = true;
     this.screens.hideAll();
     this.setState('playing');
@@ -482,6 +515,7 @@ export class Game {
     this.localId = -1;
     this.spectateId = -1;
     this.deathInfo = null;
+    this.deathScore = null;
     this.setState('menu');
     this.showStart();
     if (reason) this.hud.toast(reason, 2.6, 'bad');
@@ -536,28 +570,45 @@ export class Game {
     }
   }
 
+  /**
+   * A kill in the solo arena (only the arena: the tutorial has its own world,
+   * so a death there gives no points). It comes inside the step; the death
+   * info waits for the end of the step (finishDeath), when the life stats of
+   * the step are complete.
+   */
   private onKill(victim: Player, killer: Player, cause: KillCause): void {
     if (victim.id !== this.localId || this.online) return;
-    this.died(
-      {
-        killerName: killer.name,
-        cause,
-        killerColor: killer.color,
-        maxMass: victim.stats.maxMass,
-        maxLevel: victim.stats.maxLevel,
-        levels: this.cfg.compression.enabled,
-        kills: victim.stats.kills,
-        timeAlive: this.world.time - victim.stats.spawnTime,
-      },
-      killer.id,
-    );
+    this.pendingDeath = { victim, killer, cause };
   }
 
-  /** The local player died: spectate the killer, then show the death screen. */
+  private finishDeath(): void {
+    const d = this.pendingDeath;
+    if (!d) return;
+    this.pendingDeath = null;
+    this.died(deathInfo(this.arena, d.victim, d.killer, d.cause), d.killer.id);
+  }
+
+  /**
+   * The local player died: score the life and add it to the points total,
+   * spectate the killer, then show the death screen. Online the stats come
+   * from the server; the score is computed here with the same function and config.
+   */
   private died(info: DeathInfo, killerId: number): void {
     this.sound.play(this.feedback.death());
     this.closeMenu();
+    const score = scoreLife(deathStats(info), this.cfg.score);
+    // Read the saved values again: another tab of the game can have added points.
+    this.bestScore = Math.max(this.bestScore, loadCount(BEST_SCORE_KEY));
+    const newBest = score.total > this.bestScore;
+    this.points = Math.max(this.points, loadCount(POINTS_KEY)) + score.total;
+    saveCount(POINTS_KEY, this.points);
+    if (newBest) {
+      this.bestScore = score.total;
+      saveCount(BEST_SCORE_KEY, this.bestScore);
+    }
+    this.screens.setPoints(this.points, this.bestScore);
     this.deathInfo = info;
+    this.deathScore = { score, points: this.points, newBest };
     this.deathTimer = 1.1;
     this.spectateId = killerId;
     this.localId = -1;
@@ -590,6 +641,7 @@ export class Game {
     else this.bots.update(dt);
     this.tickSimMs = 0;
     this.transport.step();
+    this.finishDeath();
     this.simMs += (this.tickSimMs - this.simMs) * 0.1;
   }
 
@@ -651,7 +703,7 @@ export class Game {
 
     if (this.state === 'dead' && this.deathInfo && this.deathTimer > 0) {
       this.deathTimer -= frameDt;
-      if (this.deathTimer <= 0) this.screens.showDeath(this.deathInfo);
+      if (this.deathTimer <= 0 && this.deathScore) this.screens.showDeath(this.deathInfo, this.deathScore);
     }
 
     if (frameDt > 0) this.fps += (1 / frameDt - this.fps) * 0.05;

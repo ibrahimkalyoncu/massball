@@ -902,35 +902,142 @@ body {
   color: var(--ink);
 }
 
-/* One column per stat (3 without levels, 4 with them): no empty slot. */
-.stats {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 6px;
-  margin: 0 0 12px;
-}
+/* ------------------------------------------------- score and points */
 
-.stats div {
-  padding: 8px 4px;
-  border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.08);
-  background: rgba(10, 4, 30, 0.35);
-}
-
-.stats dt {
-  font-size: 10px;
-  font-weight: 800;
+/* The points total on the start screen. */
+.points-line {
+  margin: 10px 0 0;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.stats dd {
-  margin: 3px 0 0;
-  font-size: 18px;
+.points-line b {
+  color: var(--gold);
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+
+/* Death screen: the score of the life, its parts and the points total. */
+.life-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+}
+
+.score-value {
+  color: var(--gold);
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 1px rgba(10, 4, 30, 0.7);
+  text-shadow: var(--shadow-text);
+}
+
+.score-unit {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.new-best {
+  align-self: center;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: var(--gold);
+  color: #3a2800;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 0 rgba(10, 4, 30, 0.55);
+  animation: best-pop 0.5s 0.3s cubic-bezier(0.3, 1.8, 0.5, 1) both;
+}
+
+@keyframes best-pop {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* Two columns of parts, the biggest first: label, stat, points. */
+.score-parts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.score-parts li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 4, 30, 0.35);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.part-label {
+  color: var(--muted);
+}
+
+.part-value {
+  margin-right: auto;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.part-points {
+  color: var(--lime);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-total {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.score-total b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-best {
+    animation: none;
+  }
+}
+
+/* Small landscape phones: the death screen fits without a scroll. */
+@media (max-height: 380px) {
+  .death-screen .absorbed {
+    margin: 0 0 4px;
+  }
+  .death-screen h2 {
+    margin: 0 0 8px;
+    font-size: 24px;
+  }
+  .score-value {
+    font-size: 26px;
+  }
 }
 
 .fatal {

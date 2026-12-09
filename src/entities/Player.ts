@@ -1,11 +1,30 @@
 import { createCommand, type PlayerCommand } from '../input/PlayerCommand';
 import { Entity, Kind } from './Entity';
 
+/**
+ * What a player did in its life. StatsSystem counts the most of it from the
+ * events of each tick; core/Score turns it into the score at the death.
+ */
 export interface PlayerStats {
   spawnTime: number;
   maxMass: number;
+  /** Players killed whole (absorbed, or crashed by fire). */
   kills: number;
   maxLevel: number;
+  /** Best rank by mass (1 = the heaviest player); 0 = not ranked yet. */
+  bestRank: number;
+  /** Seconds as the heaviest player (the king). */
+  kingTime: number;
+  /** Bites out of other players. */
+  bites: number;
+  /** Players set on fire. */
+  burns: number;
+  /** Fire hits that broke pieces off a player that lived on (a hit that kills is a kill). */
+  crashes: number;
+}
+
+export function createStats(time: number, mass: number): PlayerStats {
+  return { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0, bestRank: 0, kingTime: 0, bites: 0, burns: 0, crashes: 0 };
 }
 
 /** A player body. Humans and bots use this same class and the same rules. */
@@ -90,7 +109,7 @@ export class Player extends Entity {
     super(id, Kind.Player, mass, 0x8ef03c);
     this.name = name;
     this.isBot = isBot;
-    this.stats = { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0 };
+    this.stats = createStats(time, mass);
   }
 
   /** True while the pieces of a shatter are still out. */

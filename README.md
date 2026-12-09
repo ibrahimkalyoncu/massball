@@ -26,6 +26,7 @@ npm run dev        # http://localhost:5173 (also on your LAN, see the terminal)
 | `npm run balance` | Bot matches: life times, deaths, leader changes, fires, flame rings, for the current rules and variants. `BALANCE_VARIANTS=current,no-ring` runs only those variants, `BALANCE_SEEDS=8` runs 8 seeds. |
 | `npm run ring` | Prints how many stick motions close a flame ring, per rule variant and mass. |
 | `npm run styles` | Bot matches per bot style: life time, peak mass, kills, fires, flame rings, time as the leader. `STYLE_MIX=classic` runs only the bots from before the styles. |
+| `npm run score` | Bot matches: life scores (median, kings, best life) and the share of each score part. `SCORE_WEIGHTS='{...}'` compares other weights. |
 | `npm run icons` | Generates the PNG app icons in `public/icons/`, and the icons and launch images of the native apps in `ios/` and `android/`. |
 | `npm run server:dev` | Runs the multiplayer server locally on port 8787 (no Cloudflare account needed). |
 | `npm run server:deploy` | Deploys the multiplayer server to Cloudflare (run `npx wrangler login` first). |
@@ -111,6 +112,30 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
   In `npm run styles` (3 seeds × 5 min) the pros lived longest (10 lives, peak mass 6,358 on average, 204 s as the leader) and the newbies shortest (50 lives, peak mass 2,346, 9 s as the leader). A pyro closes a ring around a big player that stands still in 10 of 10 tests, and around one that moves at half speed in 9 of 20. Compared with the bots before the styles (`classic-bots` in `npm run balance`, 6 seeds × 5 min): deaths 56 → 118 (most of them newbies), leader changes 137 → 140, longest reign 203 → 230 s. `bots.styles = { classic: 1 }` gives the old bots back.
 - **Balance.** Large players decay slowly (0.3% per second of the mass above 500); the mass returns to the arena as droplets. New players spawn away from dangerous gravity fields with 3 s of protection.
 
+## Score and points
+
+Each life gives a score. At the death, the game turns the stats of the life into points (`scoreLife` in `src/core/Score.ts`) with the weights of `score` in `src/core/GameConfig.ts`. Each part is rounded to whole points:
+
+| Stat of the life | Points |
+| --- | --- |
+| Peak mass | 1 per 10 mass |
+| Best rank by mass (1 = the heaviest player) | #1: 300, #2: 150, #3: 100, #4 and #5: 50 |
+| Seconds as the king (the heaviest player, with the crown) | 2 per second |
+| Kills (players absorbed whole or crashed) | 100 each |
+| Bites out of other players | 15 each |
+| Burns (players you set on fire) | 10 each |
+| Crashes (fire hits that broke pieces off a player that lived on) | 20 each |
+| Seconds alive | 1 per 5 s |
+
+A fire hit on a heavier player gives a burn and a crash (30 points). A crash that kills counts once, as a kill. A player at the start mass has no rank and is not king (when a match starts, all players have the same mass).
+
+- **Counting.** `src/systems/StatsSystem.ts` runs at the end of each tick, before the flush, so a player that died in the tick gets the counts of the tick. It counts kills, bites, burns and crashes from the events of the tick, gives the king time to the heaviest player in each tick and sets the best rank once per second. The rules do not know about it.
+- **Death screen.** The score of the life, its parts (only the parts that gave points, the biggest first), the new points total and a "New best" mark when the life beat the best score of one life. The start screen shows the points total and the best life, from the first points on.
+- **Saved** in local storage: `massball.points` (the total, for the shop later) and `massball.bestScore`.
+- **No points** for the tutorial (it runs in its own world; only a death in the arena counts) and for a life that ends with **Leave game**.
+- **Online.** The arena of the server decides. The death message has the stats of the life (`stats` in `DeathInfo`), and the client computes the score with the same function and config. The stats are plain numbers (whole units, times in steps of 0.1 s), so a server can compute and keep the same score later (leaderboards). The field is optional, so the protocol version did not change: an old client ignores it, and a new client with an older server gets a score from the older fields (peak mass, kills, time).
+- **Weights.** In bot matches (`npm run score`, 6 seeds × 5 min, 213 lives; the lives still on at the end are scored then): median life 504 points (320 for the 118 lives that ended), median of the lives that were king 1,647, best life 4,442 (3,334 of it from a peak mass of 33,337). Share of all points: peak mass 52%, rank 11%, fire hits (burns and crashes) 21%, kills 7%, bites 3%, time alive 3%, king time 2%. With the first weights (burn 20, crash 40) fire hits were 36% of all points: bots hit heavier players very often (a scavenger got 3,000 points from 50 hits in one life, more than from its mass). Now a fire hit gives 30 points: two bites, less than a third of a kill. `SCORE_WEIGHTS='{"perBurn":20,"perCrash":40}'` compares other weights.
+
 ## Design decisions to know
 
 These are deliberate and configurable in `src/core/GameConfig.ts`:
@@ -137,13 +162,13 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
 ```
 src/
   core/        GameConfig (all balance values), World (simulation + tick order), GameLoop (fixed 30 Hz + interpolation),
-               Game (client wiring), Events, Random (seeded), UrlOptions
+               Game (client wiring, points total), Events, Score (the score of a life), Random (seeded), UrlOptions
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
   systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Fire (heat, flame, burning),
                FlameRing (flame trails, ring blasts, ring pieces that fly to the owner),
                Stone (items, stone mode, hits; off),
-               Compression, Decay, Spawn
+               Compression, Decay, Spawn, Stats (the life stats for the score)
   ai/          BotController (bot decisions, flame ring flights, respawn), BotStyles (the kinds of player a bot plays like)
   rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
                BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), FlameTrails (flame trails and ring blasts), StoneItems, Textures, Effects,
@@ -171,7 +196,7 @@ The simulation (`core/World.ts`, `physics/`, `systems/`, `entities/`, `ai/`) has
 4. Boost state, movement thrust, abilities, return flight of shatter pieces (and rejoin when the regroup time ends), flight of flame ring pieces to the owner of the ring.
 5. Integrate acceleration, velocity and position for all bodies at once.
 6. Rebuild the hash; heat and flame from the new speed; stone hits and fire contacts (crash and burn; before the collision response removes the closing speed), the flame trails and rings, soft collisions, the shield rings after a push, then absorption (detected first, applied together, heaviest first), then the shatter of every player that absorbed a player (not a stone); then the stone item pickups.
-7. Decay, burning (embers), compression, spawns; apply all additions and removals.
+7. Decay, burning (embers), compression, spawns, the life stats (StatsSystem, from the events of the tick); apply all additions and removals.
 
 ### Liquid bodies
 
@@ -285,7 +310,7 @@ How it works:
 - **Client.** `OnlineSession` sends a hello (protocol version, screen aspect), a join with the name, and the input: when it changes (at most every 60 ms) and at least every 250 ms. The server stops a player after 0.6 s without input (hidden tab, lost connection).
 - **Snapshots.** 15 per second, binary. Every player (34 bytes) and stone item each time; neutral objects only near the client (its view at the zoom-out of spectating, plus a margin) and only as a delta: new or changed objects (28 bytes), moves of 0.2 units or more (8 bytes, positions in steps of arena size / 65535), removals, and absorbed objects (9 bytes; the client builds the absorb event from its copy). Other events go as JSON with their tick. Six clients in the default arena: about 0.6 ms of server CPU per tick and 26 KB/s per client.
 - **Drawing.** `RemoteWorld` keeps a `World` copy that the renderer and the HUD read as in solo play. It draws 4 ticks (133 ms) behind the newest snapshot and interpolates between the last two, so a late packet does not stop the motion. Events, new droplets, removals and the death wait for their tick, so an absorption shows when the bodies meet on screen.
-- **Tests.** `tests/network.test.ts` runs a `Room` with fake connections and checks that the client copy stays equal to the server arena (players, neutral objects in the interest area, positions), the death message, input, the input timeout and the bot count.
+- **Tests.** `tests/network.test.ts` runs a `Room` with fake connections and checks that the client copy stays equal to the server arena (players, neutral objects in the interest area, positions), the death message (with the life stats for the score), input, the input timeout and the bot count.
 
 Local test: `npm run server:dev`, then `npm run dev` and open `http://localhost:5173/?server=http://localhost:8787` (two tabs or two devices; on a phone use the LAN address of the PC).
 
