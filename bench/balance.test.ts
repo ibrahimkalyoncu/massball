@@ -19,21 +19,39 @@ interface Variant {
   edit: (c: GameConfig) => void;
 }
 
+/**
+ * The flame ring before the fireball: the loop explodes at once, each player
+ * inside loses 35% (a lighter one dies), nobody outside is hurt.
+ */
+function instantRing(c: GameConfig): void {
+  c.fire.ring.fuse = 0;
+  c.fire.ring.blastReach = 1;
+  c.fire.ring.smallShare = 0.35;
+  c.fire.ring.bigShare = 0.35;
+}
+
 const VARIANTS: Variant[] = [
   { label: 'current', edit: () => {} },
   // The bots from before the styles: one kind of bot with a random personality.
   { label: 'classic-bots', edit: (c) => (c.bots.styles = { classic: 1 }) },
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
   { label: 'no-ring', edit: (c) => (c.fire.ring.enabled = false) },
+  { label: 'ring-instant', edit: instantRing },
+  // The fireball with a shorter fuse, a smaller or a bigger blast.
+  { label: 'fuse-2', edit: (c) => (c.fire.ring.fuse = 2) },
+  { label: 'reach-2', edit: (c) => (c.fire.ring.blastReach = 2) },
+  { label: 'reach-3', edit: (c) => (c.fire.ring.blastReach = 3) },
   // Whole absorption: a caught player always dies.
   { label: 'no-bite', edit: (c) => (c.absorption.biteShare = 0) },
   { label: 'bite-0.3', edit: (c) => (c.absorption.biteShare = 0.3) },
   { label: 'bite-0.5', edit: (c) => (c.absorption.biteShare = 0.5) },
-  // Ring pieces as before: 25% breaks off and the pieces fly away from the ring (not to its owner).
+  // The instant ring, with ring pieces as before: 25% breaks off and the pieces fly away from the ring (not to its owner).
   {
     label: 'ring-no-seek',
     edit: (c) => {
-      c.fire.ring.heavyShare = 0.25;
+      instantRing(c);
+      c.fire.ring.smallShare = 0.25;
+      c.fire.ring.bigShare = 0.25;
       c.fire.ring.piecePop = 1;
       c.fire.ring.seekTime = 0;
     },
@@ -115,6 +133,11 @@ interface Totals {
   leaderMassSum: number;
   heatedDeaths: number;
   rings: number;
+  /** Sum of the fireball radii, players trapped, players hit by a blast, players a blast killed. */
+  ringRadiusSum: number;
+  trapped: number;
+  blastHits: number;
+  blastKills: number;
   bites: number;
 }
 
@@ -157,7 +180,15 @@ function run(variant: Variant, seed: number, t: Totals): void {
     world.step();
     for (const e of world.drainEvents()) {
       if (e.type === 'fire' && e.on) t.fires++;
-      if (e.type === 'flameRing') t.rings++;
+      if (e.type === 'flameRing') {
+        t.rings++;
+        t.ringRadiusSum += Math.max(cfg.fire.ring.minRadius, e.radius);
+      }
+      if (e.type === 'fireball' && e.left >= cfg.fire.ring.fuse - 1e-6) t.trapped += e.trapped.length;
+      if (e.type === 'fireballBlast') {
+        t.blastHits += e.hits;
+        t.blastKills += e.kills;
+      }
       if (e.type === 'bite') t.bites++;
       if (e.type === 'burn') {
         t.burns++;
@@ -204,7 +235,8 @@ function report(label: string, t: Totals): string {
     `small deaths (never ${GROWN}) ${t.smallDeaths}, at the minimum mass ${pct(t.smallAtMin, t.smallDeaths)}, killer/victim mass avg ${(t.ratioSum / Math.max(1, t.smallDeaths)).toFixed(1)}x, killer > 4x ${pct(t.giantKills, t.smallDeaths)}`,
     `small deaths by life <5/<15/<30/later s: ${t.ageBins.join('/')}, by killer ratio <2/<4/<10/more: ${t.ratioBins.join('/')}, boosting ${pct(t.smallBoosting, t.smallDeaths)}, avg victim mass ${(t.victimMassSum / Math.max(1, t.smallDeaths)).toFixed(0)}`,
     `leader changes ${t.leaderChanges}, longest reign ${Math.round(t.longestReign)} s, leader/second mass avg ${(t.gapSum / Math.max(1, t.gapN)).toFixed(2)}x`,
-    `leader mass avg ${Math.round(t.leaderMassSum / Math.max(1, t.gapN))}, fires ${t.fires}, burns ${t.burns} (on the leader ${t.leaderBurns}), small deaths while hot ${t.heatedDeaths}, flame rings ${t.rings}, bites ${t.bites}`,
+    `leader mass avg ${Math.round(t.leaderMassSum / Math.max(1, t.gapN))}, fires ${t.fires}, burns ${t.burns} (on the leader ${t.leaderBurns}), small deaths while hot ${t.heatedDeaths}, bites ${t.bites}`,
+    `flame rings ${t.rings} (avg radius ${Math.round(t.ringRadiusSum / Math.max(1, t.rings))}), players trapped ${t.trapped}, hit by a blast ${t.blastHits}, killed by a blast ${t.blastKills}`,
   ].join('\n  ');
 }
 
@@ -216,7 +248,8 @@ test('balance: small players and the leader', () => {
   for (const v of pick) {
     const t: Totals = {
       lives: 0, deaths: 0, lifeSum: 0, early: 0, grown: 0, grownTimeSum: 0, smallDeaths: 0, smallAtMin: 0,
-      ratioSum: 0, giantKills: 0, ageBins: [0, 0, 0, 0], ratioBins: [0, 0, 0, 0], smallBoosting: 0, victimMassSum: 0, leaderChanges: 0, longestReign: 0, gapSum: 0, gapN: 0, fires: 0, burns: 0, leaderBurns: 0, leaderMassSum: 0, heatedDeaths: 0, rings: 0, bites: 0,
+      ratioSum: 0, giantKills: 0, ageBins: [0, 0, 0, 0], ratioBins: [0, 0, 0, 0], smallBoosting: 0, victimMassSum: 0, leaderChanges: 0, longestReign: 0, gapSum: 0, gapN: 0, fires: 0, burns: 0, leaderBurns: 0, leaderMassSum: 0, heatedDeaths: 0, rings: 0,
+      ringRadiusSum: 0, trapped: 0, blastHits: 0, blastKills: 0, bites: 0,
     };
     for (const seed of SEEDS) run(v, seed, t);
     out.push(report(v.label, t));

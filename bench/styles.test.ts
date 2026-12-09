@@ -3,7 +3,6 @@ import { BotManager } from '../src/ai/BotController';
 import { BOT_STYLE_IDS, type BotStyleId } from '../src/ai/BotStyles';
 import { createConfig, type GameConfig } from '../src/core/GameConfig';
 import { World } from '../src/core/World';
-import { insidePolygon } from '../src/systems/FlameRingSystem';
 import { populateArena } from '../src/systems/SpawnSystem';
 
 /**
@@ -12,7 +11,9 @@ import { populateArena } from '../src/systems/SpawnSystem';
  * rings, time as the leader, and pushes.
  *
  * Run: npm run styles
- * BALANCE_SEEDS=8 runs seeds 1..8. STYLE_MIX=classic runs only the bots from
+ * BALANCE_SEEDS=8 runs seeds 1..8. STYLE_RING=instant uses the flame ring
+ * before the fireball (the loop explodes at once, 35% for each player inside,
+ * nothing outside). STYLE_MIX=classic runs only the bots from
  * before the styles (for a comparison).
  */
 
@@ -25,6 +26,8 @@ interface Row {
   bites: number;
   fires: number;
   rings: number;
+  /** Players its fireballs trapped, and players their blasts hurt. */
+  ringTraps: number;
   ringHits: number;
   burns: number;
   pushes: number;
@@ -76,9 +79,13 @@ function run(seed: number, rows: Map<BotStyleId, Row>, edit: (c: GameConfig) => 
         if (r) r.fires++;
       } else if (e.type === 'flameRing') {
         const r = row(e.playerId);
-        if (!r) continue;
-        r.rings++;
-        if (world.players.some((o) => o.id !== e.playerId && insidePolygon(e.points, o.x, o.y))) r.ringHits++;
+        if (r) r.rings++;
+      } else if (e.type === 'fireball') {
+        const r = row(e.playerId);
+        if (r && e.left >= cfg.fire.ring.fuse - 1e-6) r.ringTraps += e.trapped.length;
+      } else if (e.type === 'fireballBlast') {
+        const r = row(e.playerId);
+        if (r) r.ringHits += e.hits;
       } else if (e.type === 'burn') {
         const r = row(e.playerId);
         if (r) r.burns++;
@@ -111,21 +118,28 @@ function run(seed: number, rows: Map<BotStyleId, Row>, edit: (c: GameConfig) => 
 
 test('bot styles: how each style lives', () => {
   const mix = env?.STYLE_MIX;
+  const instant = env?.STYLE_RING === 'instant';
   const edit = (c: GameConfig): void => {
     if (mix) c.bots.styles = { [mix]: 1 };
+    if (instant) {
+      c.fire.ring.fuse = 0;
+      c.fire.ring.blastReach = 1;
+      c.fire.ring.smallShare = 0.35;
+      c.fire.ring.bigShare = 0.35;
+    }
   };
   const rows = new Map<BotStyleId, Row>();
   for (const id of BOT_STYLE_IDS) {
-    rows.set(id, { lives: 0, deaths: 0, lifeSum: 0, peakSum: 0, kills: 0, bites: 0, fires: 0, rings: 0, ringHits: 0, burns: 0, pushes: 0, leaderTime: 0, massTime: 0, samples: 0 });
+    rows.set(id, { lives: 0, deaths: 0, lifeSum: 0, peakSum: 0, kills: 0, bites: 0, fires: 0, rings: 0, ringTraps: 0, ringHits: 0, burns: 0, pushes: 0, leaderTime: 0, massTime: 0, samples: 0 });
   }
   for (const seed of SEEDS) run(seed, rows, edit);
-  const out = [`styles (${SEEDS.length} x ${SECONDS} s)${mix ? `, only ${mix}` : ''}:`];
-  out.push('style      lives  avg life  avg peak  avg mass  kills  bites  fires  burns  rings (hit)  pushes  leader s');
+  const out = [`styles (${SEEDS.length} x ${SECONDS} s)${mix ? `, only ${mix}` : ''}${instant ? ', instant ring' : ''}:`];
+  out.push('style      lives  avg life  avg peak  avg mass  kills  bites  fires  burns  rings (trap/hit)  pushes  leader s');
   const pad = (v: string | number, n: number): string => String(v).padStart(n);
   for (const [id, r] of rows) {
     if (r.lives === 0) continue;
     out.push(
-      `${id.padEnd(10)} ${pad(r.lives, 5)} ${pad((r.lifeSum / Math.max(1, r.deaths)).toFixed(0), 8)}s ${pad((r.peakSum / r.lives).toFixed(0), 9)} ${pad((r.massTime / Math.max(1, r.samples)).toFixed(0), 9)} ${pad(r.kills, 6)} ${pad(r.bites, 6)} ${pad(r.fires, 6)} ${pad(r.burns, 6)} ${pad(`${r.rings} (${r.ringHits})`, 12)} ${pad(r.pushes, 7)} ${pad(r.leaderTime, 9)}`,
+      `${id.padEnd(10)} ${pad(r.lives, 5)} ${pad((r.lifeSum / Math.max(1, r.deaths)).toFixed(0), 8)}s ${pad((r.peakSum / r.lives).toFixed(0), 9)} ${pad((r.massTime / Math.max(1, r.samples)).toFixed(0), 9)} ${pad(r.kills, 6)} ${pad(r.bites, 6)} ${pad(r.fires, 6)} ${pad(r.burns, 6)} ${pad(`${r.rings} (${r.ringTraps}/${r.ringHits})`, 17)} ${pad(r.pushes, 7)} ${pad(r.leaderTime, 9)}`,
     );
   }
   console.log(out.join(String.fromCharCode(10)));

@@ -411,10 +411,12 @@ export interface GameConfig {
     dustMass: number;
     /**
      * Flame ring: a blazing player leaves a flame trail. When it crosses its
-     * own trail, the closed loop explodes: the food inside flies out, big
-     * objects break, a lighter player inside breaks into pieces (it dies) and
-     * a heavier player inside loses `heavyShare` of its mass and burns. The
-     * pieces of the players fly to the owner of the ring.
+     * own trail, the closed loop becomes a fireball: a circle with the area of
+     * the loop. The players inside cannot leave it, and after `fuse` s it
+     * explodes. The blast takes a share of the mass of each player in reach
+     * (more for a big fireball, less with the distance); a lighter player
+     * inside breaks into pieces (it dies). The food inside flies out and big
+     * objects break. The pieces of the players fly to the owner of the ring.
      */
     ring: {
       enabled: boolean;
@@ -429,10 +431,26 @@ export interface GameConfig {
        * radius plus this distance of its trail. 0 or less: only a crossing.
        */
       closeReach: number;
+      /**
+       * Seconds from the closed loop to the explosion: the fireball counts
+       * down. 0: it explodes at once (with `blastReach` 1 and one share for
+       * all sizes, this is the flame ring before the fireball).
+       */
+      fuse: number;
+      /** The blast reaches this many fireball radii from the center. */
+      blastReach: number;
+      /**
+       * Share of its mass that a player inside the fireball loses at the
+       * explosion: `smallShare` for a fireball of `minRadius`, then more in a
+       * straight line up to `bigShare` for a fireball of `bigRadius` or more.
+       * Outside the fireball the share falls with the square of the distance
+       * left to the blast edge, to 0 at `blastReach`.
+       */
+      smallShare: number;
+      bigShare: number;
+      bigRadius: number;
       /** Speed (units/s) the blast gives the bodies inside, outward from the center. */
       blastSpeed: number;
-      /** Share of its mass a heavier player inside the loop loses at once. */
-      heavyShare: number;
       /** The pieces of the players inside pop out at this share of `blastSpeed`. */
       piecePop: number;
       /** Then they fly to the owner of the ring: after `seekDelay` s, at full steering `seekRamp` s later, for at most `seekTime` s. */
@@ -696,8 +714,12 @@ export function createConfig(): GameConfig {
         pointStep: 12,
         minRadius: 55,
         closeReach: 30,
+        fuse: 3,
+        blastReach: 2.5,
+        smallShare: 0.25,
+        bigShare: 0.45,
+        bigRadius: 300,
         blastSpeed: 650,
-        heavyShare: 0.35,
         piecePop: 0.45,
         seekDelay: 0.35,
         seekRamp: 0.4,

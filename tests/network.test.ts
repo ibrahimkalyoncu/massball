@@ -16,6 +16,7 @@ import {
 } from '../src/networking/Protocol';
 import { RemoteWorld } from '../src/networking/RemoteWorld';
 import { cleanName, Room, type Connection, type RoomClient } from '../src/networking/Room';
+import { formFireball } from '../src/systems/FlameRingSystem';
 
 type Message = { text: ServerTextMessage } | { snap: Snapshot; bytes: number };
 
@@ -249,6 +250,32 @@ describe('room', () => {
     // Play again: a new player for the same connection.
     room.message(client, encodeText({ t: 'join', name: 'Victim' }));
     expect(client.playerId).toBeGreaterThan(big.id);
+  });
+
+  it('sends a fireball with its countdown and its blast to the client', () => {
+    const cfg = smallConfig();
+    const room = new Room(cfg);
+    const { conn, client } = connect(room);
+    room.message(client, encodeText({ t: 'join', name: 'A' }));
+    for (let i = 0; i < 2; i++) room.tick();
+    const me = room.world.getPlayer(client.playerId);
+    if (!me) throw new Error('no player');
+    me.spawnProtection = 0;
+    // A ring around the client's player, closed by a player at the other side of the arena (too light to kill it).
+    const owner = room.world.createPlayer('Owner', true, 120, me.x > 1200 ? 150 : 2250, me.y);
+    const h = 150;
+    formFireball(room.world, owner, [me.x - h, me.y - h, me.x + h, me.y - h, me.x + h, me.y + h, me.x - h, me.y + h]);
+    const remote = mirror(createConfig());
+    for (let i = 0; i < Math.round((cfg.fire.ring.fuse + 0.3) * cfg.simulation.tickRate); i++) room.tick();
+    feed(remote, conn.take());
+    remote.update(0);
+    const events = remote.world.drainEvents();
+    const counts = events.flatMap((e) => (e.type === 'fireball' ? [Math.ceil(e.left - 1e-3)] : []));
+    expect(counts).toEqual([3, 2, 1]);
+    const first = events.find((e) => e.type === 'fireball');
+    expect(first?.type === 'fireball' && first.trapped).toEqual([me.id]);
+    const types = events.map((e) => e.type).filter((t) => t === 'flameRing' || t === 'fireball' || t === 'fireballBlast');
+    expect(types).toEqual(['flameRing', 'fireball', 'fireball', 'fireball', 'fireballBlast']);
   });
 
   it('removes the player of a client that leaves', () => {

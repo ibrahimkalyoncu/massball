@@ -301,13 +301,26 @@ export class Sound {
         this.crackle(at + 0.02, 5, 0.25, 0.2 * v, 2400 * p);
         return 0.46;
       case 'flameRing':
-        // A short suck of air, then a deep whoomp of flame with a lot of crackle.
-        this.noise(at, 0.14, 0.3 * v, 'bandpass', 220 * p, 1400 * p, 1.2, 0.08);
-        this.noise(at + 0.1, 0.7, 0.62 * v, 'lowpass', 3400 * p, 160 * p, 0.8, 0.01);
-        this.tone(at + 0.1, 'sine', 120 * p, 36 * p, 0.6, 0.55 * v, 0.01);
-        this.tone(at + 0.1, 'triangle', 230 * p, 65 * p, 0.45, 0.5 * v);
-        this.crackle(at + 0.12, 12, 0.6, 0.22 * v, 2800 * p);
-        return 0.8;
+        // The loop closes into a fireball: a suck of air and a roar of flame that swells.
+        this.noise(at, 0.35, 0.36 * v, 'bandpass', 300 * p, 1800 * p, 1.1, 0.12);
+        this.tone(at + 0.05, 'sine', 70 * p, 115 * p, 0.45, 0.35 * v, 0.1);
+        this.tone(at + 0.05, 'triangle', 140 * p, 230 * p, 0.35, 0.25 * v, 0.08);
+        this.crackle(at + 0.1, 6, 0.35, 0.16 * v, 2800 * p);
+        return 0.5;
+      case 'fuseTick':
+        // One number of the countdown: a short dry tick.
+        this.tone(at, 'square', 1250 * p, 1050 * p, 0.05, 0.1 * v, 0.001);
+        this.tone(at, 'triangle', 2500 * p, 2300 * p, 0.035, 0.08 * v, 0.001);
+        this.noise(at, 0.035, 0.16 * v, 'highpass', 3200 * p, 2200 * p, 0.8, 0.001);
+        return 0.06;
+      case 'blast':
+        // The fireball explodes: a crack, a deep falling boom, a long rumble and a lot of crackle.
+        this.noise(at, 0.08, 0.5 * v, 'highpass', 2600 * p, 900 * p, 0.7, 0.001);
+        this.tone(at, 'sine', 95 * p, 28 * p, 0.9, 0.7 * v, 0.004);
+        this.tone(at, 'triangle', 200 * p, 50 * p, 0.6, 0.6 * v);
+        this.noise(at, 1.1, 0.75 * v, 'lowpass', 3000 * p, 90 * p, 0.9, 0.005);
+        this.crackle(at + 0.05, 16, 0.9, 0.24 * v, 2600 * p);
+        return 1.15;
       case 'shatter':
         // Glassy pings over a short crack.
         this.noise(at, 0.2, 0.26 * v, 'highpass', 4200 * p, 1800 * p, 0.8);

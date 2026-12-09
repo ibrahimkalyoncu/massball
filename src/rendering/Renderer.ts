@@ -10,12 +10,12 @@ import { FRAGMENT_TYPE, type Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { canAbsorb, heavyEnoughFor } from '../physics/CollisionSystem';
 import { playerRadius, shieldRadius } from '../physics/MassModel';
-import { insidePolygon } from '../systems/FlameRingSystem';
 import { BackgroundRenderer, type WarpSource } from './BackgroundRenderer';
 import { Camera } from './Camera';
 import { levelColor, textOn } from './Colors';
 import { Effects } from './Effects';
 import { drawBlaze, drawBlazeOver, drawBurn, FLAME_CORE, FLAME_MID, FLAME_OUTER } from './Fire';
+import { Fireballs } from './Fireballs';
 import { FlameTrails } from './FlameTrails';
 import { GravityFieldRenderer, type FieldRing } from './GravityFieldRenderer';
 import type { JellyBody, JellyContact, JellyInput } from './JellyRenderer';
@@ -107,8 +107,10 @@ export class Renderer {
   private itemSerials: number[] = [];
   private readonly bodies = new Graphics();
   private readonly effects = new Effects();
-  /** Fire mode: flame trails and the blasts of flame rings (under the bodies). */
+  /** Fire mode: flame trails and the flash of a closed flame ring (under the bodies). */
   private readonly trails: FlameTrails;
+  /** Fire mode: the fireballs of flame rings, their countdowns and blasts. */
+  private readonly fireballs: Fireballs;
   /** Level badges (screen space). */
   private readonly badges = new Graphics();
 
@@ -139,6 +141,7 @@ export class Renderer {
     this.sheen = createSheenTexture();
     const ring = cfg.fire.ring;
     this.trails = new FlameTrails(ring.trailTime, ring.cooldown, 16);
+    this.fireballs = new Fireballs(ring.fuse);
   }
 
   async init(parent: HTMLElement, resolution: number): Promise<void> {
@@ -160,6 +163,7 @@ export class Renderer {
       this.background.frame,
       this.field.graphics,
       this.trails.graphics,
+      this.fireballs.graphics,
       this.tethers,
       this.under,
       this.neutrals.container,
@@ -168,7 +172,7 @@ export class Renderer {
       this.bodies,
       this.effects.graphics,
     );
-    this.labelLayer.addChild(this.badges);
+    this.labelLayer.addChild(this.fireballs.labels, this.badges);
     this.app.stage.addChild(this.background.backdrop, this.worldLayer, this.labelLayer);
     this.checkResize();
   }
@@ -407,10 +411,24 @@ export class Renderer {
         }
         case 'flameRing': {
           this.trails.ring(e.playerId, e.x, e.y, e.radius, e.points, this.time, this.effects);
+          if (e.playerId === this.localId) this.addShake(5);
+          else if (cam.circleVisible(e.x, e.y, e.radius)) this.addShake(3);
+          break;
+        }
+        case 'fireball': {
+          const fresh = !this.fireballs.trapping(this.localId);
+          this.fireballs.count(e, world.time, this.time);
+          // The local player is caught: a hard jolt when the fireball forms, a small one at each number.
+          if (this.localId >= 0 && e.trapped.includes(this.localId)) this.addShake(fresh ? 10 : 3);
+          break;
+        }
+        case 'fireballBlast': {
+          this.fireballs.blast(e, this.effects);
           const local = world.getPlayer(this.localId);
-          if (e.playerId === this.localId) this.addShake(10);
-          else if (local && insidePolygon(e.points, local.x, local.y)) this.addShake(14);
-          else if (cam.circleVisible(e.x, e.y, e.radius)) this.addShake(4);
+          const near = local !== undefined && (local.x - e.x) ** 2 + (local.y - e.y) ** 2 < e.reach * e.reach;
+          if (near && e.playerId !== this.localId) this.addShake(18);
+          else if (e.playerId === this.localId) this.addShake(10);
+          else if (cam.circleVisible(e.x, e.y, e.reach)) this.addShake(6);
           break;
         }
         case 'spawn': {
@@ -439,6 +457,7 @@ export class Renderer {
     this.neutrals.clearGhosts();
     this.effects.clear();
     this.trails.clear();
+    this.fireballs.clear();
     this.shake = 0;
   }
 
@@ -502,6 +521,8 @@ export class Renderer {
     this.field.draw(cam, this.rings, ringCount);
     this.trails.update(this.time, dt, this.effects);
     this.trails.draw(cam, this.time);
+    this.fireballs.update(world.time, dt, this.effects, cam);
+    this.fireballs.draw(cam, world.time, this.time);
     this.drawTethers(world, alpha);
     this.neutrals.draw(world, cam, alpha, dt, (id) => {
       const p = world.getPlayer(id);
@@ -526,6 +547,9 @@ export class Renderer {
     this.effects.update(dt);
     this.effects.draw(cam);
     this.drawOverlays(sorted, alpha, localId);
+    // A trapped player is safe when its push shield still holds at the blast: the note says when to push.
+    const pushHint = local !== null && cfg.repulsion.shield && local.repulseCooldown <= 0 && this.fireballs.blastWithin(local.id, world.time, cfg.repulsion.protectionTime - 0.2);
+    this.fireballs.drawLabels(cam, this.time, local, pushHint);
     this.app.render();
   }
 
