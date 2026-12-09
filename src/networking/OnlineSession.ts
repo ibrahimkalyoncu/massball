@@ -14,6 +14,7 @@ import {
   type WelcomeMessage,
 } from './Protocol';
 import { RemoteWorld } from './RemoteWorld';
+import { t } from '../ui/i18n';
 
 /** Why a connection failed or ended, in words for the player. */
 export class ConnectionError extends Error {}
@@ -72,7 +73,7 @@ export class OnlineSession {
       try {
         socket = new WebSocket(socketUrl(base, ROOM_PATH));
       } catch {
-        reject(new ConnectionError('The server address is not valid'));
+        reject(new ConnectionError(t('err.address')));
         return;
       }
       socket.binaryType = 'arraybuffer';
@@ -84,7 +85,7 @@ export class OnlineSession {
         socket.close();
         reject(new ConnectionError(text));
       };
-      const timer = setTimeout(() => fail('The server does not answer'), timeoutMs);
+      const timer = setTimeout(() => fail(t('err.noAnswer')), timeoutMs);
       socket.addEventListener('open', () => {
         socket.send(encodeText({ t: 'hello', v: PROTOCOL_VERSION, aspect }));
       });
@@ -113,7 +114,7 @@ export class OnlineSession {
           session.handleClose(e.code, e.reason);
           return;
         }
-        fail(e.code === CloseCode.Version ? 'A new version is out: reload the page' : e.reason || 'The server is not reachable');
+        fail(e.code === CloseCode.Version ? t('err.version') : e.reason || t('err.unreachable'));
       });
     });
   }
@@ -195,8 +196,8 @@ export class OnlineSession {
       code === CloseCode.Version
         ? 'A new version is out: reload the page'
         : code === CloseCode.Full
-          ? 'The online room is full'
-          : reason || 'Connection lost';
+          ? t('err.full')
+          : reason || t('err.lost');
     this.onClose?.(text);
   }
 }

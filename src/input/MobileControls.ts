@@ -1,3 +1,5 @@
+import { t } from '../ui/i18n';
+
 export type AbilityAction = 'repulse';
 
 interface ButtonState {
@@ -18,8 +20,8 @@ export class MobileControls {
   private readonly buttons = new Map<AbilityAction | 'boost', ButtonState>();
 
   constructor(root: HTMLElement) {
-    const boost = this.createButton(root, 'boost', 'Boost', 'Space', 'btn-boost');
-    this.createButton(root, 'repulse', 'Push', 'E', 'btn-repulse');
+    const boost = this.createButton(root, 'boost', t('btn.boost'), 'Space', 'btn-boost');
+    this.createButton(root, 'repulse', t('btn.push'), 'E', 'btn-repulse');
 
     const press = (e: PointerEvent): void => {
       e.preventDefault();

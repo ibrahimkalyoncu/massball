@@ -5,6 +5,7 @@ import { World } from '../core/World';
 import type { Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { gravityRange, neutralRadius } from '../physics/MassModel';
+import { t } from '../ui/i18n';
 
 /** The lessons, in order. */
 export const TUTORIAL_STEPS = ['move', 'eat', 'absorb', 'escape', 'fire', 'push', 'compress'] as const;
@@ -106,7 +107,7 @@ export class TutorialScript {
     for (let i = 0; i < (types[FOOD_SMALL]?.count ?? 0); i++) this.spawnAway(FOOD_SMALL, cx, cy, 520);
     for (let i = 0; i < (types[FOOD]?.count ?? 0); i++) this.spawnAway(FOOD, cx, cy, 900);
     this.world.flush();
-    this.localId = this.world.createPlayer('You', false, cfg.mass.initial, cx, cy).id;
+    this.localId = this.world.createPlayer(t('tut.you'), false, cfg.mass.initial, cx, cy).id;
     this.world.killListeners.push((victim, killer) => this.onKill(victim, killer));
     this.begin();
   }
@@ -302,13 +303,13 @@ export class TutorialScript {
     const { width, height } = this.world.config.world;
     const x = clamp(killer.x + Math.cos(away) * d, 300, width - 300);
     const y = clamp(killer.y + Math.sin(away) * d, 300, height - 300);
-    const p = this.world.createPlayer('You', false, mass, x, y);
+    const p = this.world.createPlayer(t('tut.you'), false, mass, x, y);
     // Same look as before, so the player knows it is still them.
     p.skin = victim.skin;
     p.color = victim.color;
     p.spawnProtection = this.world.config.spawn.protectionTime;
     this.localId = p.id;
-    this.notices.push('Caught! Try again');
+    this.notices.push(t('tut.caught'));
     if (this.step === 'escape') {
       const big = this.world.getPlayer(this.bigId);
       if (big) this.world.removePlayer(big);
@@ -331,7 +332,7 @@ export class TutorialScript {
   private spawnSnack(p: Player): void {
     const mass = this.world.config.mass.min;
     const at = this.ahead(p, -0.1, 380);
-    const s = this.world.createPlayer('Snack', true, mass, at.x, at.y);
+    const s = this.world.createPlayer(t('tut.snack'), true, mass, at.x, at.y);
     this.snackId = s.id;
     this.wanderAngle = this.rng.angle();
   }
@@ -365,7 +366,7 @@ export class TutorialScript {
     const mass = Math.max(600, p.mass * 4);
     // On the wall side, so the player runs toward the open middle.
     const a = this.openAngle(p) + Math.PI + this.rng.range(-0.6, 0.6);
-    const big = this.world.createPlayer('Big', true, mass, p.x, p.y);
+    const big = this.world.createPlayer(t('tut.big'), true, mass, p.x, p.y);
     // Inside its range, so the ring is red and the pull is clear; boost gets the player out.
     const d = gravityRange(big.mass, big.compressionLevel, cfg) * 0.85 + big.radius + p.radius;
     big.setPosition(clamp(p.x + Math.cos(a) * d, 300, cfg.world.width - 300), clamp(p.y + Math.sin(a) * d, 300, cfg.world.height - 300));
@@ -403,7 +404,7 @@ export class TutorialScript {
     const cfg = this.world.config;
     // Heavy enough for a deep well (it pulls the player in), light enough to stay at level 1 (a big target).
     const mass = clamp(p.mass * 4.5, 1100, 1550);
-    const giant = this.world.createPlayer('Giant', true, mass, p.x, p.y);
+    const giant = this.world.createPlayer(t('tut.giant'), true, mass, p.x, p.y);
     this.giantMass = mass;
     const at = this.ahead(p, 0.1, giant.radius + p.radius + FIRE_RUN_UP);
     giant.setPosition(clamp(at.x, 300, cfg.world.width - 300), clamp(at.y, 300, cfg.world.height - 300));

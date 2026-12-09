@@ -1,5 +1,6 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import type { GameEvent } from '../core/Events';
+import { t as translate } from '../ui/i18n';
 import type { Camera } from './Camera';
 import type { Effects } from './Effects';
 import { FLAME_CORE, FLAME_DEEP, FLAME_MID, FLAME_OUTER } from './Fire';
@@ -218,7 +219,8 @@ export class Fireballs {
       if (trapped && !noted) {
         noted = true;
         const note = this.noteText(resolution);
-        if (note.text !== 'Trapped!') note.text = 'Trapped!';
+        const label = translate('trappedNote');
+        if (note.text !== label) note.text = label;
         note.position.set(t.position.x, t.position.y + (height * 0.5 + 8) * Math.min(pop, 1.1));
         note.visible = true;
       }

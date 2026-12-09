@@ -1,11 +1,12 @@
 import { SLIME_COLORS } from '../core/GameConfig';
 import { isNativeApp } from '../core/Platform';
 import type { LifeScore, ScorePart } from '../core/Score';
-import { steeringLabel, type Steering } from '../input/Steering';
+import type { Steering } from '../input/Steering';
 import { LEADERBOARD_PERIODS, type LeaderboardPeriod, type LeaderboardResponse } from '../networking/Leaderboard';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
+import { formatNumber, getLang, isLang, LANG_NAMES, LANGS, setLang, t, type TextKey } from './i18n';
 import { onTap } from './tap';
 
 export type { DeathInfo } from '../networking/Protocol';
@@ -22,11 +23,9 @@ export interface DeathScore {
   match: number;
 }
 
-const PERIOD_LABELS: Record<LeaderboardPeriod, string> = { week: 'Week', month: 'Month', year: 'Year', all: 'All time' };
-
-/** Whole points with thousands separators: 12345 -> "12,345". */
+/** Whole points with the thousands separator of the language: 12345 -> "12,345". */
 function formatPoints(points: number): string {
-  return Math.round(points).toLocaleString('en-US');
+  return formatNumber(points);
 }
 
 /** The stat of a score part, in the unit of the part. */
@@ -100,33 +99,32 @@ export class Screens {
     this.start = document.createElement('div');
     this.start.className = 'screen start-screen';
     const controls = touch
-      ? '<p class="help"><span class="move-help">Left thumb: move</span> &middot; Hold <b>Boost</b> to escape &middot; <b>Push</b> throws everything back and shields you</p>'
-      : '<p class="help">Mouse or WASD: move &middot; Space / Shift / left click: boost &middot; E or right click: push</p>';
-    const rule =
-      '<p class="help">Absorb lighter slimes to grow. A bigger slime that catches you bites off a big piece; only the smallest slimes are eaten whole. ' +
-      'Hold boost for half a second and you catch fire (big or small): nothing pulls or absorbs you, you break lighter players and burn bigger ones. Fly a loop through your own flame trail and everything inside explodes; the pieces of the players fly to you. A long boost costs more mass.</p>';
-    const install = isIosSafariBrowser()
-      ? '<p class="install">Tip: tap <b>Share</b> &rarr; <b>Add to Home Screen</b> for full-screen play.</p>'
-      : '';
+      ? `<p class="help"><span class="move-help">${t('move.joystick')}</span> &middot; ${t('helpTouch')}</p>`
+      : `<p class="help">${t('helpDesktop')}</p>`;
+    const rule = `<p class="help">${t('rule')}</p>`;
+    const install = isIosSafariBrowser() ? `<p class="install">${t('install')}</p>` : '';
+    const lang = getLang();
+    const langOptions = LANGS.map((l) => `<option value="${l}"${l === lang ? ' selected' : ''}>${LANG_NAMES[l]}</option>`).join('');
     this.start.innerHTML = `
       <div class="panel">
         <h1 class="title" aria-label="Massquishy">${title('MASSQUISHY')}</h1>
-        <p class="tagline">Gravity is your weapon. Eat, grow, squish them all.</p>
-        <p class="dedication">For my kids Adriano &amp; Zehra<svg class="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.1 14.4 0 10.7 0 6.2 0 2.7 2.7 0 6.2 0c2 0 3.9.9 5.8 2.6C13.9.9 15.8 0 17.8 0 21.3 0 24 2.7 24 6.2c0 4.5-4.1 8.2-10.3 13.8L12 21.6z"/></svg></p>
+        <p class="tagline">${t('tagline')}</p>
+        <p class="dedication">${t('dedication')}<svg class="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.1 14.4 0 10.7 0 6.2 0 2.7 2.7 0 6.2 0c2 0 3.9.9 5.8 2.6C13.9.9 15.8 0 17.8 0 21.3 0 24 2.7 24 6.2c0 4.5-4.1 8.2-10.3 13.8L12 21.6z"/></svg></p>
         <form class="play-form">
-          <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
-          <button class="play" type="button">Play</button>
+          <input class="name" maxlength="16" placeholder="${t('namePlaceholder')}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button class="play" type="button">${t('play')}</button>
         </form>
         <p class="points-line" hidden></p>
         <p class="online-status" hidden></p>
         <div class="start-buttons">
-          <button class="howto learn" type="button">How to play</button>
-          <button class="howto ranks-open" type="button" hidden>Leaderboard</button>
-          <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
-          <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
-          <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
-          <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
-          <button class="howto controls" type="button" hidden>Controls: Joystick</button>
+          <button class="howto learn" type="button">${t('howTo')}</button>
+          <button class="howto ranks-open" type="button" hidden>${t('leaderboard')}</button>
+          <button class="howto mode" type="button" aria-pressed="false" hidden>${t('solo')}</button>
+          <button class="howto sound" type="button" aria-pressed="true"></button>
+          <button class="howto music" type="button" aria-pressed="true"></button>
+          <button class="howto vibrate" type="button" aria-pressed="true" hidden></button>
+          <button class="howto controls" type="button" hidden></button>
+          <select class="howto lang" aria-label="${t('language')}">${langOptions}</select>
         </div>
         ${controls}
         ${rule}
@@ -138,32 +136,32 @@ export class Screens {
     this.pause.className = 'screen pause-screen hidden';
     this.pause.innerHTML = `
       <div class="panel">
-        <h2 class="pause-title">Paused</h2>
-        <p class="pause-note" hidden>Online play goes on while this menu is open. Your slime stops steering.</p>
-        <button class="play resume" type="button">Resume</button>
+        <h2 class="pause-title">${t('paused')}</h2>
+        <p class="pause-note" hidden>${t('pauseNote')}</p>
+        <button class="play resume" type="button">${t('resume')}</button>
         <div class="start-buttons">
-          <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
-          <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
-          <button class="howto vibrate" type="button" aria-pressed="true" hidden>Vibrate: On</button>
-          <button class="howto controls" type="button" hidden>Controls: Joystick</button>
-          <button class="howto leave" type="button">Leave game</button>
+          <button class="howto sound" type="button" aria-pressed="true"></button>
+          <button class="howto music" type="button" aria-pressed="true"></button>
+          <button class="howto vibrate" type="button" aria-pressed="true" hidden></button>
+          <button class="howto controls" type="button" hidden></button>
+          <button class="howto leave" type="button">${t('leave')}</button>
         </div>
       </div>`;
     // The pause button of the game (top left, only while playing).
     this.menuButton = document.createElement('button');
     this.menuButton.className = 'menu-button';
     this.menuButton.type = 'button';
-    this.menuButton.setAttribute('aria-label', 'Menu');
+    this.menuButton.setAttribute('aria-label', t('menu'));
     this.menuButton.innerHTML = '<span></span><span></span>';
     this.ranks = document.createElement('div');
     this.ranks.className = 'screen ranks-screen hidden';
     this.ranks.innerHTML = `
       <div class="panel">
-        <h2>Leaderboard</h2>
-        <div class="ranks-tabs">${LEADERBOARD_PERIODS.map((p) => `<button class="howto" type="button" data-period="${p}">${PERIOD_LABELS[p]}</button>`).join('')}</div>
+        <h2>${t('leaderboard')}</h2>
+        <div class="ranks-tabs">${LEADERBOARD_PERIODS.map((p) => `<button class="howto" type="button" data-period="${p}">${t(`period.${p}`)}</button>`).join('')}</div>
         <ol class="ranks-list"></ol>
-        <p class="ranks-note">Online matches only. The week starts on Monday (UTC).</p>
-        <button class="play ranks-close" type="button">Back</button>
+        <p class="ranks-note">${t('ranksNote')}</p>
+        <button class="play ranks-close" type="button">${t('back')}</button>
       </div>`;
     for (const p of LEADERBOARD_PERIODS) this.tap(this.ranks, `[data-period="${p}"]`, () => void this.showRanks(p));
     this.tap(this.ranks, '.ranks-close', () => {
@@ -201,6 +199,15 @@ export class Screens {
       this.tap(panel, '.music', () => this.onMusic?.());
       this.tap(panel, '.controls', () => this.onControls?.());
     }
+    // A new language reloads the page: all text is built once, at the start.
+    this.start.querySelector<HTMLSelectElement>('.lang')?.addEventListener('change', (e) => {
+      const value = (e.target as HTMLSelectElement).value;
+      if (!isLang(value) || value === getLang()) return;
+      setLang(value);
+      window.location.reload();
+    });
+    this.setFeedback(true, true);
+    this.setMusic('Arcade', true);
     onTap(this.menuButton, () => this.onPause?.());
     this.tap(this.pause, '.resume', () => this.onResume?.());
     this.tap(this.pause, '.leave', () => this.onLeave?.());
@@ -222,7 +229,7 @@ export class Screens {
   /** The pause menu. Online, the game does not stop, and the menu says so. */
   showPause(online: boolean): void {
     const title = this.pause.querySelector('.pause-title');
-    if (title) title.textContent = online ? 'Menu' : 'Paused';
+    if (title) title.textContent = online ? t('menu') : t('paused');
     const note = this.pause.querySelector<HTMLElement>('.pause-note');
     if (note) note.hidden = !online;
     this.pause.classList.remove('hidden');
@@ -244,7 +251,7 @@ export class Screens {
   /** Shows the song of the Music switch ('Off' for no music). */
   setMusic(label: string, on: boolean): void {
     for (const button of this.allOf('.music')) {
-      button.textContent = `Music: ${label}`;
+      button.textContent = t('switchLabel', { label: t('music'), value: on ? label : t('off') });
       button.setAttribute('aria-pressed', String(on));
     }
   }
@@ -257,8 +264,8 @@ export class Screens {
 
   /** Shows the state of the sound and vibration switches. */
   setFeedback(sound: boolean, vibrate: boolean): void {
-    this.setSwitch('.sound', 'Sound', sound);
-    this.setSwitch('.vibrate', 'Vibrate', vibrate);
+    this.setSwitch('.sound', 'sound', sound);
+    this.setSwitch('.vibrate', 'vibrate', vibrate);
   }
 
   /** Shows the Controls switch (only on touch screens): each tap changes between joystick and swipe. */
@@ -269,14 +276,14 @@ export class Screens {
 
   /** Shows the touch steering on the Controls switch and in the help line of the start screen. */
   setControls(steering: Steering): void {
-    for (const button of this.allOf('.controls')) button.textContent = `Controls: ${steeringLabel(steering)}`;
+    for (const button of this.allOf('.controls')) button.textContent = t('switchLabel', { label: t('controls'), value: t(`steer.${steering}`) });
     const help = this.start.querySelector('.move-help');
-    if (help) help.textContent = steering === 'swipe' ? 'Swipe anywhere: move' : 'Left thumb: move';
+    if (help) help.textContent = t(`move.${steering}`);
   }
 
-  private setSwitch(selector: string, label: string, on: boolean): void {
+  private setSwitch(selector: string, label: TextKey, on: boolean): void {
     for (const button of this.allOf(selector)) {
-      button.textContent = `${label}: ${on ? 'On' : 'Off'}`;
+      button.textContent = t('switchLabel', { label: t(label), value: on ? t('on') : t('off') });
       button.setAttribute('aria-pressed', String(on));
     }
   }
@@ -303,7 +310,7 @@ export class Screens {
     this.online = online;
     const button = this.start.querySelector<HTMLButtonElement>('.mode');
     if (button) {
-      button.textContent = online ? 'Online' : 'Solo';
+      button.textContent = online ? t('online') : t('solo');
       button.setAttribute('aria-pressed', String(online));
     }
     if (!online) this.setOnlineStatus(null);
@@ -329,11 +336,11 @@ export class Screens {
     for (const b of this.ranks.querySelectorAll<HTMLElement>('[data-period]')) b.setAttribute('aria-pressed', String(b.dataset.period === period));
     const list = this.ranks.querySelector<HTMLElement>('.ranks-list');
     if (!list || !this.loadRanks) return;
-    list.innerHTML = '<li class="ranks-empty">Loading…</li>';
+    list.innerHTML = `<li class="ranks-empty">${t('loading')}</li>`;
     const board = await this.loadRanks(period);
     if (this.ranksPeriod !== period) return;
     if (!board) {
-      list.innerHTML = '<li class="ranks-empty">The server is not reachable.</li>';
+      list.innerHTML = `<li class="ranks-empty">${t('serverDown')}</li>`;
       return;
     }
     const you = board.you;
@@ -341,14 +348,14 @@ export class Screens {
       .map((r, i) => `<li${you && you.rank === i + 1 ? ' class="me"' : ''}><span class="rank">${i + 1}</span><span class="name">${escapeHtml(r.name)}</span><span class="pts">${formatPoints(r.points)}</span></li>`)
       .join('');
     if (you && you.rank > board.top.length) {
-      html += `<li class="me"><span class="rank">${you.rank}</span><span class="name">You</span><span class="pts">${formatPoints(you.points)}</span></li>`;
+      html += `<li class="me"><span class="rank">${you.rank}</span><span class="name">${t('you')}</span><span class="pts">${formatPoints(you.points)}</span></li>`;
     }
-    list.innerHTML = html || '<li class="ranks-empty">No points yet. Play online to be the first!</li>';
+    list.innerHTML = html || `<li class="ranks-empty">${t('noPoints')}</li>`;
   }
 
   setPoints(points: number, best: number): void {
     this.pointsEl.hidden = points <= 0;
-    this.pointsEl.innerHTML = `<b>${formatPoints(points)}</b> points &middot; best life <b>${formatPoints(best)}</b>`;
+    this.pointsEl.innerHTML = t('pointsLine', { points: formatPoints(points), best: formatPoints(best) });
   }
 
   /** A line over the buttons, for example "3 players online". */
@@ -365,11 +372,11 @@ export class Screens {
   }
 
   private updatePlayLabel(): void {
-    this.playButton.textContent = this.busy ? 'Connecting…' : this.online ? 'Play online' : 'Play';
+    this.playButton.textContent = this.busy ? t('connecting') : this.online ? t('playOnline') : t('play');
   }
 
   private play(): void {
-    const name = this.nameInput.value.trim().slice(0, 16) || 'Player';
+    const name = this.nameInput.value.trim().slice(0, 16) || t('defaultName');
     try {
       localStorage.setItem(NAME_KEY, name);
     } catch {
@@ -404,24 +411,24 @@ export class Screens {
    * (the stats that gave points, the biggest first) and the points total.
    */
   showDeath(info: DeathInfo, result: DeathScore): void {
-    const rows = result.score.parts.map((p) => scoreRow(p.label, partValue(p), `+${formatPoints(p.points)}`));
-    if (info.levels) rows.push(scoreRow('Level', `L${info.maxLevel}`, ''));
+    const rows = result.score.parts.map((p) => scoreRow(t(`part.${p.id}`), partValue(p), `+${formatPoints(p.points)}`));
+    if (info.levels) rows.push(scoreRow(t('level'), `L${info.maxLevel}`, ''));
     this.death.innerHTML = `
       <div class="panel">
         ${
           info.cause === 'time'
-            ? '<p class="absorbed">Time is up</p><h2>Match over</h2>'
-            : `<p class="absorbed">${info.cause === 'crashed' ? 'Crashed by' : 'Absorbed by'}</p>
+            ? `<p class="absorbed">${t('timeUp')}</p><h2>${t('matchOver')}</h2>`
+            : `<p class="absorbed">${info.cause === 'crashed' ? t('crashedBy') : t('absorbedBy')}</p>
         <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>`
         }
         <p class="life-score">
-          <span class="score-value">+${formatPoints(result.score.total)}</span><span class="score-unit">points</span>
-          ${result.newBest ? '<span class="new-best">New best</span>' : ''}
+          <span class="score-value">+${formatPoints(result.score.total)}</span><span class="score-unit">${t('points')}</span>
+          ${result.newBest ? `<span class="new-best">${t('newBest')}</span>` : ''}
         </p>
         ${rows.length > 0 ? `<ul class="score-parts">${rows.join('')}</ul>` : ''}
-        <p class="score-total">${info.cause === 'time' ? 'This match' : 'Match so far'} <b>${formatPoints(result.match)}</b> · Total <b>${formatPoints(result.points)}</b></p>
-        <button class="play again" type="button">Play again</button>
-        ${this.onMenu ? '<div class="start-buttons"><button class="howto menu" type="button">Menu</button></div>' : ''}
+        <p class="score-total">${info.cause === 'time' ? t('thisMatch') : t('matchSoFar')} <b>${formatPoints(result.match)}</b> · ${t('total')} <b>${formatPoints(result.points)}</b></p>
+        <button class="play again" type="button">${t('playAgain')}</button>
+        ${this.onMenu ? `<div class="start-buttons"><button class="howto menu" type="button">${t('menu')}</button></div>` : ''}
       </div>`;
     this.tap(this.death, '.again', () => this.play());
     this.tap(this.death, '.menu', () => this.onMenu?.());

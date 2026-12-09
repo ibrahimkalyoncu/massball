@@ -3,6 +3,7 @@ import { Game } from './core/Game';
 import { fixIosHomeScreenHeight, isNativeApp } from './core/Platform';
 import { readUrlOptions } from './core/UrlOptions';
 import { registerServiceWorker } from './pwa/registerSW';
+import { getLang, t } from './ui/i18n';
 
 /** True for a touch in a menu panel that is too tall for the screen: that panel can scroll. */
 function inScrollablePanel(target: EventTarget | null): boolean {
@@ -28,7 +29,15 @@ function preventBrowserGestures(): void {
   });
 }
 
+/** The text of the page outside the game (index.html), in the language of the game. */
+function translatePage(): void {
+  document.documentElement.lang = getLang();
+  const rotate = document.querySelector('#rotate p');
+  if (rotate) rotate.textContent = t('rotate');
+}
+
 async function main(): Promise<void> {
+  translatePage();
   preventBrowserGestures();
   fixIosHomeScreenHeight();
   const root = document.getElementById('app');

@@ -5,6 +5,7 @@ import { compressionProgress, thresholdForLevel } from '../physics/MassModel';
 import { levelColor, textOn, toCss } from '../rendering/Colors';
 import { matchLeft } from '../systems/MatchSystem';
 import { escapeHtml, formatMass, formatTime } from './format';
+import { t } from './i18n';
 
 /** Tone of a short message: the color of its frame. */
 export type ToastTone = 'info' | 'good' | 'bad' | 'level';
@@ -39,15 +40,15 @@ export class Hud {
     this.root.id = 'hud';
     this.root.innerHTML = `
       <div class="hud-stats">
-        <div class="hud-mass"><span class="dot"></span><span class="value">100</span><span class="unit">mass</span></div>
+        <div class="hud-mass"><span class="dot"></span><span class="value">100</span><span class="unit">${t('hud.mass')}</span></div>
         <div class="hud-level">
           <span class="chip">L0</span>
           <span class="bar"><span class="fill"></span></span>
           <span class="next"></span>
         </div>
-        <div class="hud-regroup"><span>Regrouping</span><span class="bar"><span class="fill"></span></span></div>
-        <div class="hud-stone"><span>Stone</span><span class="bar"><span class="fill"></span></span></div>
-        <div class="hud-fire"><span class="label">Heat</span><span class="bar"><span class="fill"></span></span></div>
+        <div class="hud-regroup"><span>${t('hud.regroup')}</span><span class="bar"><span class="fill"></span></span></div>
+        <div class="hud-stone"><span>${t('hud.stone')}</span><span class="bar"><span class="fill"></span></span></div>
+        <div class="hud-fire"><span class="label">${t('hud.heat')}</span><span class="bar"><span class="fill"></span></span></div>
       </div>
       <ol class="hud-board"></ol>
       <div class="hud-toast"></div>
@@ -133,7 +134,7 @@ export class Hud {
     if (!show) return;
     this.fireEl.classList.toggle('burning', burning);
     this.fireEl.classList.toggle('blazing', !burning && local.blazing);
-    const label = burning ? 'Burning' : local.blazing ? 'On fire' : 'Heat';
+    const label = burning ? t('hud.burning') : local.blazing ? t('hud.onFire') : t('hud.heat');
     if (this.fireLabelEl.textContent !== label) this.fireLabelEl.textContent = label;
     const share = burning ? Math.min(1, local.burnTimer / this.cfg.fire.burnTime) : local.heat;
     this.fireFillEl.style.width = `${(share * 100).toFixed(1)}%`;
@@ -146,7 +147,7 @@ export class Hud {
     const sorted = [...world.players].filter((p) => p.alive).sort((a, b) => key(b) - key(a) || b.mass - a.mass);
     const top = sorted.slice(0, 8);
     const left = matchLeft(world);
-    let html = Number.isFinite(left) ? `<li class="match-left${left < 60 ? ' ending' : ''}"><span class="name">Match</span><span class="points">${formatTime(Math.ceil(left))}</span></li>` : '';
+    let html = Number.isFinite(left) ? `<li class="match-left${left < 60 ? ' ending' : ''}"><span class="name">${t('hud.match')}</span><span class="points">${formatTime(Math.ceil(left))}</span></li>` : '';
     html += top.map((p, i) => row(p, i + 1, local, king)).join('');
     if (local && !top.includes(local)) {
       const rank = sorted.indexOf(local) + 1;

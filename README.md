@@ -52,6 +52,8 @@ There is no shooting. Multi-touch works: you can steer, hold boost and tap Push 
 
 The **menu** has Resume, the Sound, Music, Vibrate and Controls switches and **Leave game** (back to the start screen). In solo play the arena stops while the menu is open. Online the arena cannot stop for one player: the menu says so, and your slime stops steering until you close it. When the app goes to the background, the menu opens, so you decide when the game goes on.
 
+**Languages**: English, Turkish and Spanish (`src/ui/i18n.ts`). The game starts in the language of the device when it has that language, else in English. The language list on the start screen changes it: the choice is saved on the device (`massball.lang`) and the page reloads. All game text comes from `t(key, params)`; a test checks that each language has every text with the same `{placeholders}` as English. Player names, song names and the server messages stay as they are.
+
 ## Tutorial
 
 The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has seven short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:

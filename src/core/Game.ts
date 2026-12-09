@@ -21,6 +21,7 @@ import { populateArena } from '../systems/SpawnSystem';
 import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
 import { Hud, type ToastTone } from '../ui/Hud';
+import { listNames, t } from '../ui/i18n';
 import { Screens, type DeathInfo, type DeathScore } from '../ui/Screens';
 import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent, KillCause } from './Events';
@@ -318,7 +319,7 @@ export class Game {
       // M: sound on or off (not while the player types a name).
       if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
         this.setSound(!this.sound.soundOn);
-        if (this.state === 'playing' || this.state === 'tutorial') this.hud.toast(this.sound.soundOn ? 'Sound on' : 'Sound off', 1.2);
+        if (this.state === 'playing' || this.state === 'tutorial') this.hud.toast(this.sound.soundOn ? t('soundOn') : t('soundOff'), 1.2);
       }
     });
 
@@ -418,7 +419,7 @@ export class Game {
     if (!server || !this.onlineMode) return;
     void fetchOnlineCount(server).then((n) => {
       if (!this.onlineMode || this.state !== 'menu') return;
-      this.screens.setOnlineStatus(n === null ? 'Server offline: Play starts solo' : n === 0 ? 'Nobody online yet: the bots wait for you' : n === 1 ? '1 player online' : `${n} players online`);
+      this.screens.setOnlineStatus(n === null ? t('status.offline') : n === 0 ? t('status.nobody') : n === 1 ? t('status.one') : t('status.many', { n }));
     });
   }
 
@@ -492,9 +493,9 @@ export class Game {
       this.connecting = false;
       this.screens.setBusy(false);
       if (this.state !== 'menu' && this.state !== 'dead') return;
-      const text = err instanceof ConnectionError ? err.message : 'The server is not reachable';
+      const text = err instanceof ConnectionError ? err.message : t('err.unreachable');
       this.playOffline(name);
-      this.hud.toast(`${text}. Playing solo`, 3, 'bad');
+      this.hud.toast(t('playingSolo', { text }), 3, 'bad');
       return;
     }
     this.connecting = false;
@@ -828,9 +829,9 @@ export class Game {
           if (!e.formed || e.trapped.length === 0) break;
           if (e.playerId === id) {
             const points = Math.round(this.cfg.score.perTrap * e.trapped.length);
-            this.hud.toast(`You trapped ${this.names(e.trapped)}! +${points}`, 2.4, 'good');
+            this.hud.toast(t('toast.trapped', { names: this.names(e.trapped), points }), 2.4, 'good');
           } else if (e.trapped.includes(id)) {
-            this.hud.toast(`${this.nameOf(e.playerId)} trapped you! Get out before it blows`, 2.4, 'bad');
+            this.hud.toast(t('toast.trappedYou', { name: this.nameOf(e.playerId) }), 2.4, 'bad');
           }
           break;
         }
@@ -840,66 +841,67 @@ export class Game {
           const killed = victims.filter((v) => v.killed).map((v) => v.name);
           const hurt = victims.filter((v) => !v.killed).map((v) => v.name);
           if (e.playerId === id) {
-            const what = [killed.length > 0 ? `blew up ${listNames(killed)}` : '', hurt.length > 0 ? `hit ${listNames(hurt)}` : ''].filter(Boolean).join(' and ');
-            boom = [`BOOM! You ${what} +${this.blastPoints(victims)}`, 'good'];
+            const points = this.blastPoints(victims);
+            const text =
+              killed.length > 0 && hurt.length > 0
+                ? t('toast.boomBoth', { killed: listNames(killed), hurt: listNames(hurt), points })
+                : killed.length > 0
+                  ? t('toast.boomKill', { names: listNames(killed), points })
+                  : t('toast.boomHit', { names: listNames(hurt), points });
+            boom = [text, 'good'];
           } else if (victims.some((v) => v.id === id)) {
-            boom = [`${this.nameOf(e.playerId)} boomed you!`, 'bad'];
+            boom = [t('toast.boomedYou', { name: this.nameOf(e.playerId) }), 'bad'];
           } else if (killed.length > 0 && !boom) {
-            boom = [`${this.nameOf(e.playerId)} boomed ${listNames(killed)}!`, 'info'];
+            boom = [t('toast.boomed', { name: this.nameOf(e.playerId), names: listNames(killed) }), 'info'];
           }
           break;
         }
         case 'compress':
-          if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2, 'level');
+          if (e.playerId === id) this.hud.toast(t('toast.compressed', { level: e.level }), 2.2, 'level');
           break;
         case 'playerKilled':
-          if (e.killerId === id) this.hud.toast(`${e.cause === 'crashed' ? 'Crashed' : 'Absorbed'} ${e.victimName}`, 1.6, 'good');
+          if (e.killerId === id) this.hud.toast(t(e.cause === 'crashed' ? 'toast.crashed' : 'toast.absorbed', { name: e.victimName }), 1.6, 'good');
           break;
         case 'shatter':
           if (e.playerId === id) {
-            this.hud.toast(`Shattered: ${Math.round(e.fraction * 100)}% broke off. Pieces return in ${this.cfg.shatter.regroupTime} s`, 2.2, 'bad');
+            this.hud.toast(t('toast.shattered', { percent: Math.round(e.fraction * 100), seconds: this.cfg.shatter.regroupTime }), 2.2, 'bad');
           }
           break;
         case 'stone':
-          if (e.playerId === id && e.on) this.hud.toast('Stone mode! Smash what you cannot eat', 2.2, 'level');
+          if (e.playerId === id && e.on) this.hud.toast(t('toast.stone'), 2.2, 'level');
           break;
         case 'smash':
           if (e.playerId === id && e.targetKind === Kind.Player) {
-            const target = this.world.getPlayer(e.targetId);
-            this.hud.toast(`Smashed ${target ? target.name : 'a player'}: ${formatMass(e.brokenMass)} broke off`, 1.6, 'good');
+            this.hud.toast(t('toast.smashed', { name: this.nameOf(e.targetId, true), mass: formatMass(e.brokenMass) }), 1.6, 'good');
           }
           break;
         case 'fire':
           // The rule shows the first few times only; the flame itself says the rest.
           if (e.playerId === id && e.on && this.fireHints < 3) {
             this.fireHints++;
-            this.hud.toast('On fire! Crash into players, or fly a loop around them', 2.4, 'level');
+            this.hud.toast(t('toast.onFire'), 2.4, 'level');
           }
           break;
         case 'flameRing':
-          if (e.playerId === id) this.hud.toast('Flame ring!', 1.4, 'good');
+          if (e.playerId === id) this.hud.toast(t('toast.ring'), 1.4, 'good');
           break;
         case 'bite':
           if (e.targetId === id) {
-            const biter = this.world.getPlayer(e.playerId);
-            this.hud.toast(`${biter ? biter.name : 'A player'} bit you! You lost ${formatMass(e.mass)}`, 1.8, 'bad');
+            this.hud.toast(t('toast.bitYou', { name: this.nameOf(e.playerId), mass: formatMass(e.mass) }), 1.8, 'bad');
           } else if (e.playerId === id) {
-            const target = this.world.getPlayer(e.targetId);
-            this.hud.toast(`You bit ${target ? target.name : 'a player'}: +${formatMass(e.mass)}`, 1.4, 'good');
+            this.hud.toast(t('toast.youBit', { name: this.nameOf(e.targetId, true), mass: formatMass(e.mass) }), 1.4, 'good');
           }
           break;
         case 'burn':
           if (e.playerId === id) {
-            const target = this.world.getPlayer(e.targetId);
-            this.hud.toast(`You set ${target ? target.name : 'a player'} on fire`, 1.6, 'good');
+            this.hud.toast(t('toast.youBurned', { name: this.nameOf(e.targetId, true) }), 1.6, 'good');
           } else if (e.targetId === id) {
-            const source = this.world.getPlayer(e.playerId);
-            this.hud.toast(`${source ? source.name : 'A player'} set you on fire!`, 1.8, 'bad');
+            this.hud.toast(t('toast.burnedYou', { name: this.nameOf(e.playerId) }), 1.8, 'bad');
           }
           break;
         case 'regroup':
           if (e.playerId === id) {
-            this.hud.toast(e.lost >= 1 ? `Regrouped. Lost ${formatMass(e.lost)}` : 'Regrouped. Nothing lost', 1.6, e.lost >= 1 ? 'info' : 'good');
+            this.hud.toast(e.lost >= 1 ? t('toast.regrouped', { mass: formatMass(e.lost) }) : t('toast.regroupedAll'), 1.6, e.lost >= 1 ? 'info' : 'good');
           }
           break;
         default:
@@ -920,19 +922,12 @@ export class Game {
     return Math.round(points);
   }
 
-  private nameOf(playerId: number): string {
-    return this.world.getPlayer(playerId)?.name ?? 'A player';
+  /** The name of a player; `lower`: "a player" in the middle of a sentence when it is gone. */
+  private nameOf(playerId: number, lower = false): string {
+    return this.world.getPlayer(playerId)?.name ?? t(lower ? 'aPlayerLower' : 'aPlayer');
   }
 
   private names(ids: readonly number[]): string {
-    return listNames(ids.map((i) => this.world.getPlayer(i)?.name ?? 'a player'));
+    return listNames(ids.map((i) => this.nameOf(i, true)));
   }
-}
-
-/** "A", "A and B", "A, B and 2 more". */
-function listNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? 'nobody';
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
 }

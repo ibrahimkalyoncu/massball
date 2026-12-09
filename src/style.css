@@ -859,6 +859,19 @@ body {
   transform: translateY(2px);
 }
 
+/* The language list looks like the other buttons; the device shows its own picker. */
+select.howto {
+  appearance: none;
+  -webkit-appearance: none;
+  text-align: center;
+  text-align-last: center;
+}
+
+select.howto option {
+  color: #1c1440;
+  text-transform: none;
+}
+
 .start-buttons {
   display: flex;
   flex-wrap: wrap;
