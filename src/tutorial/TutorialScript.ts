@@ -8,12 +8,13 @@ import { gravityRange, neutralRadius } from '../physics/MassModel';
 import { t } from '../ui/i18n';
 
 /** The lessons, in order. */
-export const TUTORIAL_STEPS = ['move', 'eat', 'absorb', 'escape', 'fire', 'push', 'compress'] as const;
+export const TUTORIAL_STEPS = ['move', 'eat', 'absorb', 'escape', 'fire', 'trap', 'push', 'compress'] as const;
 export type TutorialStep = (typeof TUTORIAL_STEPS)[number];
 
 /**
  * - task: the player has something to do,
- * - info: the task is done and an explanation shows (absorb: wait for the regroup),
+ * - info: the task is done and an explanation shows (absorb: wait for the regroup,
+ *   trap: wait for the blast),
  * - success: a short "well done" before the next step,
  * - finished: all steps are done.
  */
@@ -34,6 +35,8 @@ const BIG_ROCK = 3;
 
 /** Seconds of the "well done" pause between steps. */
 const SUCCESS_TIME = 1.5;
+/** The trap lesson tells more after the blast: a longer pause. */
+const TRAP_SUCCESS_TIME = 3.5;
 /** The absorb step waits this long at most for the regroup. */
 const INFO_TIME = 4.5;
 /** Mass to eat in the eat step. */
@@ -42,6 +45,11 @@ const EAT_GOAL = 50;
 const BIG_WAIT = 2;
 /** Room between the player and Giant in the fire lesson: enough to catch fire on the way. */
 const FIRE_RUN_UP = 800;
+/** Trap lesson: distance from the player to Snack, and the radius of the marked loop around Snack. */
+const TRAP_DISTANCE = 520;
+const TRAP_LOOP = 150;
+/** Snack stays near its place in the trap lesson: its speed back to it. */
+const TRAP_HOLD = 0.35;
 
 /**
  * A calm practice arena: a little food, no bots and no rocks. The lessons
@@ -69,7 +77,7 @@ export function tutorialConfig(base: GameConfig): GameConfig {
 }
 
 /**
- * The playable tutorial: seven short lessons in a practice arena, each with a
+ * The playable tutorial: eight short lessons in a practice arena, each with a
  * task that the player does with the real controls. It owns its own world,
  * drives the tutorial slimes (Snack, Big and Giant) and checks the tasks. It has no
  * DOM code; the overlay reads `step`, `phase` and `target`.
@@ -90,6 +98,8 @@ export class TutorialScript {
   private bigId = -1;
   private giantId = -1;
   private giantMass = 0;
+  /** Where Snack waits in the trap lesson. */
+  private snackHome = { x: 0, y: 0 };
   /** A Big that gave up: it moves away and is removed when it is far. */
   private leavingId = -1;
   private bigWait = 0;
@@ -131,7 +141,7 @@ export class TutorialScript {
     this.driveLeaving();
     if (!p || this.phase === 'finished') return;
 
-    if (this.phase === 'info' && p.regroupTimer <= 0 && this.timer < INFO_TIME - 2.5) {
+    if (this.phase === 'info' && this.step === 'absorb' && p.regroupTimer <= 0 && this.timer < INFO_TIME - 2.5) {
       // The bite was too slow to break anything: no regroup to wait for.
       this.timer = Math.min(this.timer, 0.3);
     }
@@ -155,6 +165,9 @@ export class TutorialScript {
         break;
       case 'escape':
         this.driveBig(p, dt);
+        break;
+      case 'trap':
+        this.holdSnack();
         break;
       case 'fire': {
         const giant = this.world.getPlayer(this.giantId);
@@ -183,9 +196,19 @@ export class TutorialScript {
       if (this.phase === 'info' && this.step === 'absorb' && e.type === 'regroup' && e.playerId === this.localId) {
         this.timer = Math.min(this.timer, 0.6);
       }
+      // The blast of the trap: a short look at it, then the success text.
+      if (this.phase === 'info' && this.step === 'trap' && e.type === 'fireballBlast' && e.playerId === this.localId) {
+        this.timer = Math.min(this.timer, 0.8);
+      }
       if (this.phase !== 'task') continue;
       if (this.step === 'push' && e.type === 'repulse' && e.playerId === this.localId) this.succeed();
       if (this.step === 'fire' && e.type === 'burn' && e.playerId === this.localId && e.targetId === this.giantId) this.succeed();
+      if (this.step === 'trap' && e.type === 'fireball' && e.formed && e.playerId === this.localId && e.trapped.includes(this.snackId)) {
+        // Trapped: explain it during the countdown, then wait for the blast.
+        this.phase = 'info';
+        this.timer = this.world.config.fire.ring.fuse + INFO_TIME;
+        this.target = null;
+      }
     }
   }
 
@@ -226,6 +249,17 @@ export class TutorialScript {
       case 'fire':
         this.spawnGiant(p);
         break;
+      case 'trap': {
+        // Only one Snack (one can be left when the absorb lesson was skipped).
+        const old = this.world.getPlayer(this.snackId);
+        if (old) this.world.removePlayer(old);
+        p.ringCooldown = 0;
+        const at = this.ahead(p, -0.2, TRAP_DISTANCE);
+        this.spawnSnack(p, at);
+        this.snackHome = at;
+        this.target = { x: at.x, y: at.y, radius: TRAP_LOOP };
+        break;
+      }
       case 'push': {
         p.repulseCooldown = 0;
         // Rocks close around the player, so the push is easy to see. They are
@@ -252,12 +286,18 @@ export class TutorialScript {
 
   private succeed(): void {
     this.phase = 'success';
-    this.timer = SUCCESS_TIME;
+    this.timer = this.step === 'trap' ? TRAP_SUCCESS_TIME : SUCCESS_TIME;
     this.target = null;
   }
 
   private next(): void {
     if (this.step === 'push') this.removeRocks();
+    if (this.step === 'trap') {
+      // A Snack that lived through the blast goes away.
+      const snack = this.world.getPlayer(this.snackId);
+      if (snack) this.world.removePlayer(snack);
+      this.snackId = -1;
+    }
     if (this.step === 'fire') {
       // Giant burns on and moves away. A Big that is still on its way out goes at once.
       const big = this.world.getPlayer(this.leavingId);
@@ -274,7 +314,7 @@ export class TutorialScript {
   }
 
   private onKill(victim: Player, killer: Player): void {
-    if (victim.id === this.snackId && killer.id === this.localId) {
+    if (victim.id === this.snackId && killer.id === this.localId && this.step !== 'trap') {
       this.snackId = -1;
       if (this.step === 'absorb' && this.phase === 'task') {
         if (this.world.config.shatter.enabled) {
@@ -292,6 +332,11 @@ export class TutorialScript {
       this.snackId = -1;
       const p = this.local;
       if (p && this.step === 'absorb' && this.phase === 'task') this.spawnSnack(p);
+      if (p && this.step === 'trap' && this.phase === 'task') {
+        // Hit or eaten before the trap: a new Snack at the same place.
+        this.spawnSnack(p, this.snackHome);
+        this.notices.push(t('tut.trap.again'));
+      }
       return;
     }
     if (victim.id !== this.localId) return;
@@ -328,13 +373,32 @@ export class TutorialScript {
 
   // ------------------------------------------------------- tutorial slimes
 
-  /** Snack: a lighter slime that wanders and runs away slowly, so it can be caught. */
-  private spawnSnack(p: Player): void {
+  /**
+   * Snack: a lighter slime. In the absorb lesson it wanders and runs away
+   * slowly, so it can be caught. In the trap lesson it waits at `at`.
+   */
+  private spawnSnack(p: Player, at = this.ahead(p, -0.1, 380)): void {
     const mass = this.world.config.mass.min;
-    const at = this.ahead(p, -0.1, 380);
     const s = this.world.createPlayer(t('tut.snack'), true, mass, at.x, at.y);
     this.snackId = s.id;
     this.wanderAngle = this.rng.angle();
+  }
+
+  /**
+   * Trap lesson: Snack stays near its place (the player's pull and the food
+   * move it), so the marked loop stays around it.
+   */
+  private holdSnack(): void {
+    const s = this.world.getPlayer(this.snackId);
+    if (!s) return;
+    if (this.phase === 'task') this.target = { x: this.snackHome.x, y: this.snackHome.y, radius: TRAP_LOOP };
+    const dx = this.snackHome.x - s.x;
+    const dy = this.snackHome.y - s.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const speed = d > 20 ? TRAP_HOLD : 0;
+    s.command.moveX = d > 0 ? (dx / d) * speed : 0;
+    s.command.moveY = d > 0 ? (dy / d) * speed : 0;
+    s.command.boost = false;
   }
 
   private driveSnack(p: Player): void {

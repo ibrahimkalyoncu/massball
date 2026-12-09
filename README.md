@@ -56,15 +56,16 @@ The **menu** has Resume, the Sound, Music, Vibrate and Controls switches and **L
 
 ## Tutorial
 
-The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has seven short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:
+The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has eight short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view:
 
 1. **Move** to a ring.
 2. **Eat** food until you are 50 mass heavier.
 3. **Absorb** Snack, a lighter slime that runs away slowly. (With the shatter rule on, the card then explains it while your pieces come back.)
 4. **Run** from Big, a heavier slime with a red ring. It waits 2 s, then chases you; boost out of its ring. If it catches you, the lesson starts again.
 5. **Catch fire**: boost straight at Giant, a heavy slime that does not move. You catch fire on the way, and your hit sets Giant on fire. If you touch it without fire, it absorbs you and the lesson starts again.
-6. **Push** away the heavy rocks around you.
-7. **Compress**: grow to 400 mass.
+6. **Fire bomb**: catch fire and fly a full circle around Snack, along the marked ring. The closed flame loop becomes a bomb with Snack trapped inside; the card explains the trap during the countdown, then the blast breaks Snack and its pieces fly to you. If you hit or absorb Snack first, a new Snack comes to the same place. In a bot test, circles from 90 to 330 units trap Snack on the first loop, 2 to 4 s after the start.
+7. **Push** away the heavy rocks around you.
+8. **Compress**: grow to 400 mass.
 
 The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. Two things differ: it shows the gravity rings of all players (the run lesson points at Big's red ring), and neutral objects need the absorption ratio (the rocks of the push lesson must not be food). The lessons are placed toward the middle of the world, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
 

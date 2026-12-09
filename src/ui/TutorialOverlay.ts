@@ -49,6 +49,13 @@ function lessons(): Record<TutorialStep, Lesson> {
       success: t('tut.fire.success'),
       button: 'btn-boost',
     },
+    trap: {
+      title: t('tut.trap.title'),
+      task: [t('tut.trap.touch'), t('tut.trap.desktop')],
+      info: t('tut.trap.info'),
+      success: t('tut.trap.success'),
+      button: 'btn-boost',
+    },
     push: {
       title: t('tut.push.title'),
       task: [t('tut.push.touch'), t('tut.push.desktop')],

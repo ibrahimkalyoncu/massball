@@ -70,6 +70,19 @@ function eatNearest(s: TutorialScript, p: Player): void {
   steer(p, tx, ty);
 }
 
+/** Boosts and flies a circle of radius `r` around the marked target (counterclockwise), like a player who follows the ring. */
+function circleTarget(s: TutorialScript, p: Player, r: number): void {
+  const zone = s.target;
+  if (!zone || s.phase !== 'task') {
+    p.command.moveX = 0;
+    p.command.moveY = 0;
+    p.command.boost = false;
+    return;
+  }
+  const a = Math.atan2(p.y - zone.y, p.x - zone.x) + 0.6;
+  steer(p, zone.x + Math.cos(a) * r, zone.y + Math.sin(a) * r, true);
+}
+
 function playerNamed(s: TutorialScript, name: string): Player | undefined {
   return s.world.players.find((p) => p.name === name);
 }
@@ -137,6 +150,24 @@ describe('tutorial', () => {
       },
       15,
     );
+    expect(s.step).toBe('trap');
+    expect(playerNamed(s, 'Snack')).toBeDefined();
+
+    // Catch fire and fly around Snack: the loop traps it, and the blast breaks it.
+    const traps: number[] = [];
+    const blasts: number[] = [];
+    play(
+      s,
+      (p) => {
+        circleTarget(s, p, s.target?.radius ?? 0);
+        if (s.phase === 'info' && traps.length === 0) traps.push(s.world.time);
+        if (s.phase === 'success' && blasts.length === 0) blasts.push(s.world.time);
+      },
+      30,
+    );
+    expect(traps.length).toBe(1);
+    expect(blasts.length).toBe(1);
+    expect(playerNamed(s, 'Snack')).toBeUndefined();
     expect(s.step).toBe('push');
 
     play(
@@ -224,12 +255,34 @@ describe('tutorial', () => {
 
   it('leaves out the compress lesson when the levels are off', () => {
     const s = newScript(false);
-    expect(s.stepCount).toBe(6);
+    expect(s.stepCount).toBe(7);
     while (s.step !== 'push') {
       (s as unknown as { next(): void }).next();
     }
     (s as unknown as { next(): void }).next();
     expect(s.phase).toBe('finished');
+  });
+
+  it('gives a new Snack when the player hits it in the trap lesson', () => {
+    const s = newScript();
+    while (s.step !== 'trap') {
+      (s as unknown as { next(): void }).next();
+    }
+    const snack = playerNamed(s, 'Snack');
+    const p = s.local;
+    expect(snack && p).toBeTruthy();
+    if (!snack || !p) return;
+    // Heavy and cold: the player absorbs Snack instead of trapping it.
+    p.mass = 600;
+    p.setPosition(snack.x + 1, snack.y);
+    for (let i = 0; i < 10 && snack.alive; i++) tick(s);
+    expect(snack.alive).toBe(false);
+    expect(s.step).toBe('trap');
+    expect(s.phase).toBe('task');
+    expect(s.notices).toContain('Do not hit Snack: fly around it!');
+    const again = playerNamed(s, 'Snack');
+    expect(again).toBeDefined();
+    expect(again?.id).not.toBe(snack.id);
   });
 
   it('gives the player time to read before Big chases', () => {
