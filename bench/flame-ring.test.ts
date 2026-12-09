@@ -14,6 +14,7 @@ const VARIANTS: { label: string; edit: (c: GameConfig) => void }[] = [
   { label: 'current', edit: () => {} },
   { label: '2 s, crossing only', edit: (c) => ((c.fire.ring.trailTime = 2), (c.fire.ring.closeReach = -1000)) },
   { label: '3 s, crossing only', edit: (c) => ((c.fire.ring.trailTime = 3), (c.fire.ring.closeReach = -1000)) },
+  { label: '3 s trail (before)', edit: (c) => (c.fire.ring.trailTime = 3) },
   { label: 'near miss 60', edit: (c) => (c.fire.ring.closeReach = 60) },
 ];
 

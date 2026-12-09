@@ -759,7 +759,7 @@ export function createConfig(): GameConfig {
       dustMass: 20,
       ring: {
         enabled: true,
-        trailTime: 3,
+        trailTime: 4,
         pointStep: 12,
         minRadius: 55,
         closeReach: 30,

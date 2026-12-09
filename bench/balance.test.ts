@@ -38,6 +38,7 @@ const VARIANTS: Variant[] = [
   { label: 'no-ring', edit: (c) => (c.fire.ring.enabled = false) },
   { label: 'ring-instant', edit: instantRing },
   // The fireball with a shorter fuse, a smaller or a bigger blast.
+  { label: 'trail-3', edit: (c) => (c.fire.ring.trailTime = 3) },
   { label: 'fuse-2', edit: (c) => (c.fire.ring.fuse = 2) },
   { label: 'reach-2', edit: (c) => (c.fire.ring.blastReach = 2) },
   { label: 'reach-3', edit: (c) => (c.fire.ring.blastReach = 3) },
