@@ -27,16 +27,16 @@ import { crashKill, ignite } from './FireSystem';
  *    owner could absorb breaks into pieces and dies instead. A body that
  *    touches the fireball catches fire (a burn-immune one only loses the
  *    pieces).
- *  - A trapped player always gets the full blast: no shield, flame or other
- *    protection saves it.
+ *  - No protection counts against the blast: a flame, the shield after a
+ *    push or spawn protection does not save a player in its reach. A
+ *    trapped player always gets the full share.
  *  - The food inside flies out from the center, and natural objects heavier
  *    than a crash piece break into pieces.
  * The pieces of the players pop out, then fly to the owner (`seek*`), so it
  * collects them. If the owner died meanwhile, the pieces are plain food and
- * nobody dies. For a player that is not trapped, the same protections as for
- * a fireball hit keep it out of the blast (spawn, the shield after a push, a
- * blazing body), and the protections against absorption keep it alive (it
- * loses its share instead). After a ring
+ * nobody dies. A player that is not trapped and that the owner could not
+ * absorb now (a protection against absorption) loses its share instead of
+ * dying. After a ring
  * the trail starts again only after `cooldown` s. A loop must hold at least
  * the area of a circle with radius `minRadius`, so a tight wobble does not
  * count.
@@ -212,11 +212,6 @@ export function blastFalloff(d: number, radius: number, reach: number): number {
   if (d >= reach) return 0;
   const u = (reach - d) / (reach - radius);
   return u * u;
-}
-
-/** True when the blast cannot hurt player `t` that is not trapped (spawn protection, the shield after a push, a blazing body). */
-function fireproof(t: Player, shield: boolean): boolean {
-  return t.blazing || t.spawnProtection > 0 || (shield && t.repulseProtection > 0);
 }
 
 /**
@@ -404,7 +399,6 @@ export function explodeFireball(world: World, b: Fireball): void {
   };
   world.events.push(blast);
 
-  const shield = cfg.repulsion.shield;
   const ratio = cfg.absorption.ratio;
   const types = cfg.neutrals.types.length;
   const rng = world.rng;
@@ -447,9 +441,8 @@ export function explodeFireball(world: World, b: Fireball): void {
       continue;
     }
     const t = e as Player;
-    // A trapped player cannot escape the blast: no protection counts.
+    // Nothing protects a player in the reach of the blast (only the owner is safe).
     const held = b.trapped.includes(t);
-    if (!held && fireproof(t, shield)) continue;
     // The pieces only pop out, then they fly to the owner of the ring.
     const pop = flight * ring.piecePop;
     if (d <= R && owned && s.mass >= t.mass * ratio && (held || !t.absorbProtected)) {

@@ -332,7 +332,7 @@ describe('fireball', () => {
     expect([s.stats.ringKills, s.stats.ringHits, s.stats.kills]).toEqual([1, 1, 1]);
   });
 
-  it('spares the owner and protected players that are not trapped; a burn-immune one loses pieces but does not burn', () => {
+  it('spares only the owner: no protection counts in the reach of the blast; a burn-immune one loses pieces but does not burn', () => {
     const world = testWorld(noGravity);
     const ring = world.config.fire.ring;
     const fuse = ring.fuse;
@@ -361,14 +361,17 @@ describe('fireball', () => {
     hot.heat = 1;
     const events = untilBlast(world);
     world.flush();
+    // The protected ones live (the owner could not absorb them now), but all lose their share.
     for (const p of [s, fresh, hot, shielded, immune]) expect(p.alive).toBe(true);
-    expect(fresh.mass).toBe(300);
-    expect(hot.mass).toBe(300);
-    expect(shielded.mass).toBe(300);
+    const full = blastShare(b.radius, ring);
+    expect(fresh.mass).toBeLessThan(300 * (1 - full) + 1e-6);
+    const outer = 300 * (1 - full * blastFalloff(520, b.radius, b.reach));
+    expect(hot.mass).toBeCloseTo(outer, 6);
+    expect(shielded.mass).toBeCloseTo(outer, 6);
     expect(s.mass).toBe(1000);
-    expect(immune.mass).toBeCloseTo(4000 * (1 - blastShare(b.radius, ring)), 6);
+    expect(immune.mass).toBeCloseTo(4000 * (1 - full), 6);
     expect(immune.burnTimer).toBe(0);
-    expect(events.some((e) => e.type === 'burn')).toBe(false);
+    expect(events.some((e) => e.type === 'burn' && e.targetId === immune.id)).toBe(false);
   });
 
   it('nothing saves a trapped player at the blast: not a late push, a flame or a bite', () => {

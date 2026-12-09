@@ -4,7 +4,6 @@ import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
 import { heavyEnoughFor } from '../physics/CollisionSystem';
 import { playerMaxSpeed } from '../physics/MassModel';
-import type { Fireball } from '../systems/FlameRingSystem';
 import { shatterFraction } from '../systems/ShatterSystem';
 import { BOT_STYLES, pickStyle, type BotStyle, type BotStyleId } from './BotStyles';
 
@@ -154,7 +153,7 @@ export class BotBrain {
     // trapped bot cannot get out, and nothing saves it.
     let trapped = false;
     for (const b of world.fireballs) {
-      if (b.owner === p || !fireballCanHurt(world, p, b)) continue;
+      if (b.owner === p) continue;
       if (b.trapped.includes(p)) {
         trapped = true;
         continue;
@@ -581,24 +580,12 @@ function burnable(o: Player, ringMaker: boolean, shield: boolean): boolean {
   return ringMaker && Math.hypot(o.vx, o.vy) < ORBIT_MAX_TARGET_SPEED;
 }
 
-/**
- * True when the blast of fireball `b` can hurt player `p`: it is trapped, or
- * it is not a blazing body and has no spawn protection or push shield that
- * lasts until the blast.
- */
-function fireballCanHurt(world: World, p: Player, b: Fireball): boolean {
-  if (b.trapped.includes(p)) return true;
-  const left = b.explodeAt - world.time;
-  if (p.blazing || p.spawnProtection > left) return false;
-  return !(world.config.repulsion.shield && p.repulseProtection > left);
-}
-
-/** True when (x, y) is in the blast of a fireball that can hurt `p` (food there is not worth it). */
+/** True when (x, y) is in the blast of a fireball of another player (food there is not worth it; nothing protects from the blast). */
 function inBlast(world: World, p: Player, x: number, y: number): boolean {
   for (const b of world.fireballs) {
     if (b.owner === p) continue;
     const r = b.reach * 0.8;
-    if ((b.x - x) ** 2 + (b.y - y) ** 2 < r * r && fireballCanHurt(world, p, b)) return true;
+    if ((b.x - x) ** 2 + (b.y - y) ** 2 < r * r) return true;
   }
   return false;
 }
