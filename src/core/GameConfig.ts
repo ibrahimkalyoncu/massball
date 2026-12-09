@@ -363,13 +363,13 @@ export interface GameConfig {
      */
     wellHeatTime: number;
     /**
-     * Boost is the flame button: a player that boosts is on fire at once, at
-     * any speed and mass, until it lets go. While it boosts, its heat fills
-     * in this many seconds; after it lets go, the flame burns down from that
-     * heat (burnOutTime at full heat). So a short tap gives a short flame.
-     * Infinity = off (boost only heats with the speed).
+     * A player also heats up above this share of its own top speed with
+     * boost, when that is lower than igniteSpeed: so a slow, heavy player
+     * catches fire at its own full speed too. 0 = off (igniteSpeed only).
      */
-    boostFillTime: number;
+    topSpeedShare: number;
+    /** True: while a blazing player holds boost, its flame does not burn down. */
+    boostKeepsFlame: boolean;
     /**
      * Seconds a blazing player stays on fire after it slows down below
      * igniteSpeed: the flame burns down from full heat. Speed fills it again.
@@ -542,6 +542,10 @@ export interface GameConfig {
     perCrash: number;
     /** Points per second alive (0.2 = 1 point per 5 s). */
     perSecondAlive: number;
+    /** Extra points per player killed by the blast of the player's fireball (the kill gives perKill too). */
+    perRingKill: number;
+    /** Points per player hurt by the blast of the player's fireball that lived on (its burn and crash give points too). */
+    perRingHit: number;
   };
 }
 
@@ -725,7 +729,8 @@ export function createConfig(): GameConfig {
       heatSpread: 100,
       coolDownTime: 0.6,
       wellHeatTime: 0.4,
-      boostFillTime: 1,
+      topSpeedShare: 0.9,
+      boostKeepsFlame: true,
       burnOutTime: 2.5,
       burnTime: 3.5,
       burnRate: 0.07,
@@ -805,14 +810,18 @@ export function createConfig(): GameConfig {
     },
     score: {
       perPeakMass: 0.1,
-      rankBonus: [300, 150, 100, 50, 50],
+      // Harder moves give more: a fireball kill 500 (400 + the kill), a
+      // fireball hit about 100 (70 + the crash and the burn), a kill 100, a
+      // fire hit on a heavier player 40 (crash + burn), a bite 20.
+      rankBonus: [],
       perKingSecond: 2,
       perKill: 100,
-      perBite: 15,
-      // A fire hit on a heavier player gives a burn and a crash: 30 points together.
+      perBite: 20,
       perBurn: 10,
-      perCrash: 20,
+      perCrash: 30,
       perSecondAlive: 0.2,
+      perRingKill: 400,
+      perRingHit: 70,
     },
   };
 }

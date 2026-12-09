@@ -62,39 +62,38 @@ describe('fire mode', () => {
     expect(p.heat).toBe(0);
   });
 
-  it('boost is the flame button: a heavy player is on fire at once, while it boosts, and the flame burns down after', () => {
+  it('a heavy player catches fire at its own top speed, and keeps the flame while it holds boost', () => {
     const world = testWorld();
     const f = world.config.fire;
     const p = world.createPlayer('p', true, 5000, 500, CENTER);
     p.command.boost = true;
     p.command.moveX = 1;
-    world.step();
+    for (let i = 0; i < Math.round(4 / world.dt) && !p.blazing; i++) world.step();
     expect(p.blazing).toBe(true);
-    for (let i = 0; i < Math.round(3 / world.dt); i++) world.step();
-    expect(p.blazing).toBe(true);
-    // A heavy player is slow: the flame burns down from full heat when it lets go.
+    expect(Math.hypot(p.vx, p.vy)).toBeLessThan(f.igniteSpeed);
+    // It turns in a circle, slower than its top speed: boost keeps the flame.
+    for (let i = 0; i < Math.round(5 / world.dt); i++) {
+      const a = (i * world.dt * Math.PI * 2) / 2.5;
+      p.command.moveX = Math.cos(a);
+      p.command.moveY = Math.sin(a);
+      world.step();
+      expect(p.blazing).toBe(true);
+    }
+    // It lets go: the flame burns down.
     p.command.boost = false;
-    for (let i = 0; i < Math.round((f.burnOutTime - 0.3) / world.dt); i++) world.step();
-    expect(p.blazing).toBe(true);
-    for (let i = 0; i < Math.round(0.6 / world.dt); i++) world.step();
-    expect(p.blazing).toBe(false);
-    // A short tap gives a short flame.
-    p.command.boost = true;
-    for (let i = 0; i < 3; i++) world.step();
-    p.command.boost = false;
-    for (let i = 0; i < Math.round(0.4 / world.dt); i++) world.step();
+    for (let i = 0; i < Math.round((f.burnOutTime + 0.5) / world.dt); i++) world.step();
     expect(p.blazing).toBe(false);
   });
 
   it('with the speed rule only, a heavy player is too slow to catch fire with boost', () => {
-    const world = testWorld((c) => (c.fire.boostFillTime = Infinity));
+    const world = testWorld((c) => (c.fire.topSpeedShare = 0));
     const p = world.createPlayer('p', true, 5000, 500, CENTER);
     boostRight(world, p, 4);
     expect(p.blazing).toBe(false);
   });
 
   it('with the speed rule only, a heavy player catches fire when it boosts out of a trap, and nobody traps the biggest one', () => {
-    const world = testWorld((c) => (c.fire.boostFillTime = Infinity));
+    const world = testWorld((c) => (c.fire.topSpeedShare = 0));
     const f = world.config.fire;
     // 5000 mass: too slow for fire with boost alone (see above), but a 100k giant traps it.
     const giant = world.createPlayer('giant', true, 100_000, CENTER, CENTER);
@@ -117,7 +116,7 @@ describe('fire mode', () => {
   });
 
   it('with the speed rule only, does not heat up a boosting player that is only inside the edge of a well', () => {
-    const world = testWorld((c) => (c.fire.boostFillTime = Infinity));
+    const world = testWorld((c) => (c.fire.topSpeedShare = 0));
     const giant = world.createPlayer('giant', true, 100_000, CENTER, CENTER);
     world.step();
     // Near the edge of the range the pull is weaker than the thrust: not trapped.

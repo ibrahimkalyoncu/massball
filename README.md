@@ -97,7 +97,7 @@ The tutorial runs in its own calm world (no bots, no decay) with the same rules 
 
     The loop must hold at least the area of a circle with radius 55, and after a ring your trail starts again only after 4 s. To close a ring, keep boost held and turn the stick around once in about 1.3 to 3 s. A light player that lets go of boost slows down in the turn, and its flame can go out before the loop closes. A hard turn at a fixed angle makes a spiral that does not come back to the trail. In `npm run ring` (20 stick motions: smooth and shaky circles and fixed angles, 300 to 3,000 mass) the 3 s trail and the near miss raised the closed rings from 2-5 to 8-14 of 20 without boost, and from 7-12 to 16-17 of 20 with boost held, compared with the first trial (2 s, crossing only). Bots close about 40 rings per match, most of them by chance and small (radius 100 on average). In bot matches (`npm run balance`, 6 seeds × 5 min) against the ring before the fireball (`ring-instant`: the loop explodes at once, 35% for each player inside, nothing outside): deaths 94 → 130, leader changes 117 → 134, longest reign 191 → 160 s, leader/second mass 1.78× → 1.79×. The fireballs trapped 28 players and their blasts hurt 36 (the instant rings 41); no blast killed a player. Bots keep out of the blast. Since no protection saves a trapped player (with the bot styles, 6 seeds × 5 min): 268 rings, 44 players trapped, 60 hit by a blast, 4 killed by a blast, 102 deaths, 137 leader changes, longest reign 160 s. The run-to-run spread is large: the same instant rule before this change gave 118 deaths and 140 leader changes. A shorter fuse (`fuse-2`) gave 108 deaths and 105 leader changes, a smaller or bigger blast (`reach-2`, `reach-3`) 117 and 129 deaths, 129 and 148 leader changes. Values: `fire.ring` (`enabled`, `trailTime`, `pointStep`, `minRadius`, `closeReach`, `fuse`, `blastReach`, `smallShare`, `bigShare`, `bigRadius`, `blastSpeed`, `piecePop`, `seekDelay`, `seekRamp`, `seekTime`, `seekSpeed`, `seekSteer`, `cooldown`). Pyro bots fly rings on purpose (see **Bots** below).
 
-  **Boost is the flame button.** Hold boost and you are on fire at once, at any mass and speed, until you let go (`fire.boostFillTime` 1 s: while you boost, the heat fills in 1 s; after you let go, the flame burns down from that heat, so a short tap gives a short flame). So big players can fly flame rings too. Bots do not boost when they chase a player to eat it (the flame would crash it).
+  **Heavy players and boost.** A player that is slower than 850 even with boost catches fire above 90% of its own top speed with boost (`fire.topSpeedShare`), so big players catch fire too (a 5,000-mass player after about 1-2 s of boost in a line). A blazing player that holds boost keeps its flame (`fire.boostKeepsFlame`): it can turn a flame ring as slowly as it needs.
 
   When you slow down, the flame burns on and goes out after 2.5 s (it gets smaller; speed fills it again). Heat that did not ignite yet goes in 0.6 s. Bots catch fire when they flee or chase, run up at bigger players to burn them, and push blazing players away.
 - **Stone mode** (off for now: `stone.enabled`). Stone items lie in the arena; a taken one appears again at another place after 12 s. Touch one and you turn to stone for 8 s (another item adds time, up to 14 s):
@@ -129,13 +129,16 @@ Each life gives a score. At the death, the game turns the stats of the life into
 | Stat of the life | Points |
 | --- | --- |
 | Peak mass | 1 per 10 mass |
-| Best rank by mass (1 = the heaviest player) | #1: 300, #2: 150, #3: 100, #4 and #5: 50 |
 | Seconds as the king (the player with the most points, with the crown) | 2 per second |
+| Fireball kills (players killed by the blast of your fireball) | 400 each, + 100 for the kill: 500 |
+| Fireball hits (players hurt by the blast that lived on) | 70 each, + the crash and the burn: about 100-110 |
 | Kills (players absorbed whole or crashed) | 100 each |
-| Bites out of other players | 15 each |
+| Bites out of other players | 20 each |
 | Burns (players you set on fire) | 10 each |
-| Crashes (fire hits that broke pieces off a player that lived on) | 20 each |
+| Crashes (fire hits that broke pieces off a player that lived on) | 30 each (with the burn: 40) |
 | Seconds alive | 1 per 5 s |
+
+The harder the move, the more it gives: a fireball kill, then a fireball hit, a kill, a fire hit on a heavier player, a bite. The rank bonus is off (`rankBonus: []`); the king gets its points per second.
 
 A fire hit on a heavier player gives a burn and a crash (30 points). A crash that kills counts once, as a kill. **The king is the player with the most points in this life**, not the heaviest: the leaderboard shows the points of each live player (the king first, with the crown), and the rank is the rank by points. A player that never grew past the start mass has no rank and is not king (when a match starts, all players have about the same points). Online, the server sends the points and the king every 0.5 s (the `scores` message; an older client skips it).
 

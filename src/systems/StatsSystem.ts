@@ -18,6 +18,7 @@ const RANK_INTERVAL = 1;
  * - burns: `burn` events,
  * - crashes: `crash` events of a hit that did not kill. A hit that kills
  *   also gives a `playerKilled` event: it counts once, as a kill.
+ * - fireball kills and hits: `fireballBlast` events, for the owner.
  * - points: every tick, the score of the life so far (Player.score),
  * - king time: every tick, the player with the most points (the king, with
  *   the crown: World.kingId),
@@ -43,6 +44,14 @@ export function updateStats(world: World, firstEvent: number, dt: number): void 
       case 'burn': {
         const p = world.getPlayer(e.playerId);
         if (p) p.stats.burns++;
+        break;
+      }
+      case 'fireballBlast': {
+        const p = world.getPlayer(e.playerId);
+        if (p) {
+          p.stats.ringKills += e.kills;
+          p.stats.ringHits += e.hits - e.kills;
+        }
         break;
       }
       case 'crash': {

@@ -27,8 +27,6 @@ describe('player colors', () => {
     const world = testWorld((c) => {
       c.shatter.enabled = true;
       c.absorption.biteShare = 0;
-      // Boost does not light a flame here: a flame would crash the small player.
-      c.fire.boostFillTime = Infinity;
     });
     const big = world.createPlayer('big', true, 1000, CENTER, CENTER);
     const small = world.createPlayer('small', true, 300, CENTER + 3, CENTER);

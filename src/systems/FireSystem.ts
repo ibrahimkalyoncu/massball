@@ -24,10 +24,11 @@ import { refreshPlayerDerived } from './CompressionSystem';
  *    the hit player can take them back only after `emberImmune` s. Pieces
  *    and embers lighter than `dustMass` burn away: their mass goes back to
  *    the arena.
- * Boost is the flame button: a player that boosts is on fire at once and
- * stays on fire while it boosts; its heat fills in `boostFillTime` s.
- * When the player lets go and slows down, the flame burns down from its heat
- * and goes out after at most `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
+ * A player that is slower than igniteSpeed even with boost (a heavy one)
+ * heats up above `topSpeedShare` of its own top speed with boost instead. A
+ * blazing player that holds boost keeps its flame (`boostKeepsFlame`). When
+ * it lets go and slows down, the flame burns down and goes out after
+ * `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
  * in `coolDownTime` s.
  */
 
@@ -40,16 +41,14 @@ export function updateHeat(world: World, dt: number): void {
       p.blazing = false;
       continue;
     }
-    // Boost is the flame button: on fire at once, until the player lets go.
-    if (p.boosting && Number.isFinite(f.boostFillTime)) {
-      p.heat = Math.min(1, p.heat + dt / Math.max(1e-6, f.boostFillTime));
-      if (!p.blazing) {
-        p.blazing = true;
-        world.events.push({ type: 'fire', playerId: p.id, x: p.x, y: p.y, on: true });
-      }
+    // A blazing player that holds boost keeps its flame.
+    if (p.blazing && p.boosting && f.boostKeepsFlame) {
+      p.heat = 1;
       continue;
     }
-    const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;
+    // Heavy players catch fire at their own full speed (with boost).
+    const top = f.topSpeedShare > 0 ? f.topSpeedShare * p.maxSpeed * world.config.boost.speedMultiplier : Infinity;
+    const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - Math.min(f.igniteSpeed, top);
     // Thrown by a push: the speed neither heats it nor lets the flame burn down.
     const over = p.pushedTimer > 0 ? Math.min(0, speedOver) : speedOver;
     // Boost against a predator's pull that traps the player heats up too, at any speed: boost lights the escape.

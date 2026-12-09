@@ -21,10 +21,14 @@ export interface PlayerStats {
   burns: number;
   /** Fire hits that broke pieces off a player that lived on (a hit that kills is a kill). */
   crashes: number;
+  /** Players killed by the blast of this player's fireball (also counted in `kills`). */
+  ringKills: number;
+  /** Players hurt by the blast of this player's fireball that lived on. */
+  ringHits: number;
 }
 
 export function createStats(time: number, mass: number): PlayerStats {
-  return { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0, bestRank: 0, kingTime: 0, bites: 0, burns: 0, crashes: 0 };
+  return { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0, bestRank: 0, kingTime: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0 };
 }
 
 /** A player body. Humans and bots use this same class and the same rules. */

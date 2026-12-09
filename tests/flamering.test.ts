@@ -323,6 +323,8 @@ describe('fireball', () => {
     expect(world.totalMass()).toBeCloseTo(before, 6);
     expect(events.some((e) => e.type === 'burn' && e.targetId === heavy.id && e.playerId === s.id)).toBe(true);
     expect(events.find((e) => e.type === 'fireballBlast')).toMatchObject({ hits: 2, kills: 1 });
+    // The score counts them for the owner.
+    expect([s.stats.ringKills, s.stats.ringHits, s.stats.kills]).toEqual([1, 1, 1]);
   });
 
   it('spares the owner and protected players that are not trapped; a burn-immune one loses pieces but does not burn', () => {
