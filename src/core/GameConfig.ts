@@ -6,6 +6,8 @@
  * benchmark can run with their own copies (see `createConfig`).
  */
 
+import type { BotStyleId } from '../ai/BotStyles';
+
 export interface NeutralTypeConfig {
   /** Mass of one object of this type. */
   mass: number;
@@ -462,6 +464,11 @@ export interface GameConfig {
     respawnDelayMin: number;
     respawnDelayMax: number;
     thinkInterval: number;
+    /**
+     * Share of each bot style (src/ai/BotStyles.ts) among the bots. Only
+     * `classic: 1` gives the bots from before the styles.
+     */
+    styles: Partial<Record<BotStyleId, number>>;
   };
   camera: {
     /** Visible half-height (world units) at initial mass. */
@@ -720,6 +727,7 @@ export function createConfig(): GameConfig {
       respawnDelayMin: 2,
       respawnDelayMax: 4,
       thinkInterval: 0.18,
+      styles: { newbie: 4, grazer: 3, hunter: 3, pyro: 2, scavenger: 2, pro: 2 },
     },
     camera: {
       baseHalfHeight: 330,

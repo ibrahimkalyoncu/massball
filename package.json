@@ -16,6 +16,7 @@
     "balance": "vitest run --config bench/vitest.config.ts bench/balance.test.ts --silent=false",
     "escape": "vitest run --config bench/vitest.config.ts bench/escape.test.ts --silent=false",
     "ring": "vitest run --config bench/vitest.config.ts bench/flame-ring.test.ts --silent=false",
+    "styles": "vitest run --config bench/vitest.config.ts bench/styles.test.ts --silent=false",
     "icons": "node scripts/generate-icons.mjs",
     "server:dev": "wrangler dev -c server/wrangler.jsonc --ip 0.0.0.0",
     "server:deploy": "wrangler deploy -c server/wrangler.jsonc",

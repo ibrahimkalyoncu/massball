@@ -21,6 +21,8 @@ interface Variant {
 
 const VARIANTS: Variant[] = [
   { label: 'current', edit: () => {} },
+  // The bots from before the styles: one kind of bot with a random personality.
+  { label: 'classic-bots', edit: (c) => (c.bots.styles = { classic: 1 }) },
   { label: 'no-fire', edit: (c) => (c.fire.enabled = false) },
   { label: 'no-ring', edit: (c) => (c.fire.ring.enabled = false) },
   // Whole absorption: a caught player always dies.
