@@ -15,7 +15,7 @@ function blazing(world: World, mass: number, x: number, y: number): Player {
 }
 
 function stats(edit: Partial<LifeStats>): LifeStats {
-  return { peakMass: 100, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, traps: 0, ...edit };
+  return { peakMass: 100, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, traps: 0, ringDamage: 0, ...edit };
 }
 
 describe('life stats', () => {
@@ -153,6 +153,8 @@ describe('score', () => {
     expect([ringKill, trap, ringHit, kill, fireHit, bite]).toEqual([1000, 200, 190, 100, 40, 20]);
     // Mass gives little: a 10,000 peak mass is worth a fireball hit.
     expect(total({ peakMass: 10_000 })).toBe(200);
+    // Damage by a blast gives 1 point per 20 mass: more than the same mass eaten.
+    expect([total({ ringDamage: 1000 }), total({ peakMass: 1000 })]).toEqual([50, 20]);
   });
 
   it('adds the weighted parts, rounded to whole points, the biggest first', () => {

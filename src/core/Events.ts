@@ -101,7 +101,8 @@ export type GameEvent =
    * Fireball `id` exploded. The blast hurt `hits` players (within `reach` of
    * (x, y)), and `kills` of them broke and died. The crash, burn and
    * playerKilled events of the blast follow it. `victims`: the players it
-   * hurt, with their names (a killed one is gone when the client reads it).
+   * hurt, with their names (a killed one is gone when the client reads it)
+   * and the mass the blast broke off each (all of it for a killed one).
    */
   | {
       type: 'fireballBlast';
@@ -113,6 +114,6 @@ export type GameEvent =
       reach: number;
       hits: number;
       kills: number;
-      victims?: { id: number; name: string; killed: boolean }[];
+      victims?: { id: number; name: string; killed: boolean; mass: number }[];
     }
   | { type: 'spawn'; playerId: number };

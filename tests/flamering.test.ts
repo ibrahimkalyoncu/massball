@@ -200,7 +200,9 @@ describe('flame ring', () => {
     expect(p.stats.traps).toBe(1);
     expect(p.stats.ringKills).toBe(1);
     const blast = events.find((e) => e.type === 'fireballBlast');
-    expect(blast?.type === 'fireballBlast' && blast.victims).toEqual([{ id: victim.id, name: 'victim', killed: true }]);
+    expect(blast?.type === 'fireballBlast' && blast.victims).toEqual([{ id: victim.id, name: 'victim', killed: true, mass: expect.closeTo(100, 0) }]);
+    // The damage is the whole mass of the killed player.
+    expect(p.stats.ringDamage).toBeCloseTo(100, 0);
     const blastAt = events.findIndex((e) => e.type === 'fireballBlast');
     const killAt = events.findIndex((e) => e.type === 'playerKilled' && e.victimId === victim.id && e.cause === 'crashed');
     expect(blastAt).toBeGreaterThanOrEqual(0);
@@ -336,6 +338,11 @@ describe('fireball', () => {
     expect(events.find((e) => e.type === 'fireballBlast')).toMatchObject({ hits: 2, kills: 1 });
     // The score counts them for the owner.
     expect([s.stats.ringKills, s.stats.ringHits, s.stats.kills]).toEqual([1, 1, 1]);
+    // The damage: all of the light player and the share of the heavy one.
+    const blast = events.find((e) => e.type === 'fireballBlast');
+    const victims = blast?.type === 'fireballBlast' ? (blast.victims ?? []) : [];
+    expect(victims.find((v) => v.id === heavy.id)?.mass).toBeCloseTo(4000 * blastShare(b.radius, world.config.fire.ring), 6);
+    expect(s.stats.ringDamage).toBeCloseTo(victims.reduce((sum, v) => sum + v.mass, 0), 6);
   });
 
   it('spares only the owner: no protection counts in the reach of the blast; a burn-immune one loses pieces but does not burn', () => {

@@ -838,9 +838,10 @@ export class Game {
           const victims = e.victims ?? [];
           if (victims.length === 0) break;
           const killed = victims.filter((v) => v.killed).map((v) => v.name);
-          const hurt = victims.map((v) => v.name);
+          const hurt = victims.filter((v) => !v.killed).map((v) => v.name);
           if (e.playerId === id) {
-            boom = killed.length > 0 ? [`BOOM! You blew up ${listNames(killed)}`, 'good'] : [`BOOM! You hit ${listNames(hurt)}`, 'good'];
+            const what = [killed.length > 0 ? `blew up ${listNames(killed)}` : '', hurt.length > 0 ? `hit ${listNames(hurt)}` : ''].filter(Boolean).join(' and ');
+            boom = [`BOOM! You ${what} +${this.blastPoints(victims)}`, 'good'];
           } else if (victims.some((v) => v.id === id)) {
             boom = [`${this.nameOf(e.playerId)} boomed you!`, 'bad'];
           } else if (killed.length > 0 && !boom) {
@@ -906,6 +907,17 @@ export class Game {
       }
     }
     if (boom) this.hud.toast(boom[0], 2.6, boom[1]);
+  }
+
+  /** The points a blast gives its owner: the fireball kills and hits, their kills and crashes, and the damage. */
+  private blastPoints(victims: readonly { killed: boolean; mass: number }[]): number {
+    const s = this.cfg.score;
+    let points = 0;
+    for (const v of victims) {
+      points += v.killed ? s.perRingKill + s.perKill : s.perRingHit + (v.mass > 0 ? s.perCrash : 0);
+      points += v.mass * s.perRingDamage;
+    }
+    return Math.round(points);
   }
 
   private nameOf(playerId: number): string {

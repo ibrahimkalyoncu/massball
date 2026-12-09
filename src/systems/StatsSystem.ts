@@ -19,7 +19,8 @@ const RANK_INTERVAL = 1;
  * - crashes: `crash` events of a hit that did not kill. A hit that kills
  *   also gives a `playerKilled` event: it counts once, as a kill.
  * - traps: `fireball` events when a fireball forms, for the owner,
- * - fireball kills and hits: `fireballBlast` events, for the owner.
+ * - fireball kills, hits and damage (the mass broken off): `fireballBlast`
+ *   events, for the owner.
  * - points: every tick, the match points (Player.score: the earlier lives
  *   of the match and this life so far),
  * - king time: every tick, the player with the most match points (the king, with
@@ -59,6 +60,7 @@ export function updateStats(world: World, firstEvent: number, dt: number): void 
         if (p) {
           p.stats.ringKills += e.kills;
           p.stats.ringHits += e.hits - e.kills;
+          for (const v of e.victims ?? []) p.stats.ringDamage += v.mass;
         }
         break;
       }

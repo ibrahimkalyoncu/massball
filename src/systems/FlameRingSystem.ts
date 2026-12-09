@@ -448,8 +448,9 @@ export function explodeFireball(world: World, b: Fireball): void {
     const pop = flight * ring.piecePop;
     if (d <= R && owned && s.mass >= t.mass * ratio && (held || !t.absorbProtected)) {
       // Inside, and light enough for the owner: it breaks and dies.
+      const mass = t.mass;
       crashKill(world, s, t, nx, ny, pop, seekId);
-      blast.victims?.push({ id: t.id, name: t.name, killed: true });
+      blast.victims?.push({ id: t.id, name: t.name, killed: true, mass });
       blast.hits++;
       blast.kills++;
       continue;
@@ -458,8 +459,9 @@ export function explodeFireball(world: World, b: Fireball): void {
     if (share < MIN_HIT_SHARE) continue;
     // A body that touches the fireball catches fire.
     const burn = t.burnImmune <= 0 && d < R + t.radius;
+    const before = t.mass;
     ignite(world, s, t, t.x, t.y, share, nx, ny, pop, seekId, burn);
-    blast.victims?.push({ id: t.id, name: t.name, killed: false });
+    blast.victims?.push({ id: t.id, name: t.name, killed: false, mass: before - t.mass });
     blast.hits++;
   }
 }
