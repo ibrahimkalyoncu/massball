@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BotManager } from '../src/ai/BotController';
 import { createConfig, type GameConfig } from '../src/core/GameConfig';
+import { lifeStats, scoreLife } from '../src/core/Score';
 import { World } from '../src/core/World';
 import { Kind } from '../src/entities/Entity';
 import { ByteReader, ByteWriter } from '../src/networking/Bytes';
 import {
   CloseCode,
+  deathStats,
   decodeSnapshot,
   encodeText,
   moveStep,
@@ -234,7 +236,14 @@ describe('room', () => {
     const victim = room.world.getPlayer(client.playerId);
     if (!victim) throw new Error('no player');
     victim.spawnProtection = 0;
+    // Stats of the life so far: they go to the client with the death.
+    victim.stats.bites = 2;
+    victim.stats.burns = 1;
     const big = room.world.createPlayer('Big', true, victim.mass * 20, victim.x + 1, victim.y);
+    let deathTime = 0;
+    room.world.killListeners.push((v) => {
+      if (v === victim) deathTime = room.world.time;
+    });
     for (let i = 0; i < 40 && client.playerId >= 0; i++) room.tick();
     expect(client.playerId).toBe(-1);
     for (let i = 0; i < 40; i++) room.tick();
@@ -243,6 +252,12 @@ describe('room', () => {
     expect(deaths).toHaveLength(1);
     expect(deaths[0].killerId).toBe(big.id);
     expect(deaths[0].info).toEqual(expect.objectContaining({ killerName: 'Big', cause: 'absorbed', levels: cfg.compression.enabled }));
+    // The life stats came through, and the client computes the same score as the server would.
+    const stats = deathStats(deaths[0].info);
+    expect(stats).toEqual(lifeStats(victim, deathTime));
+    expect(stats).toEqual(expect.objectContaining({ bites: 2, burns: 1, kills: 0 }));
+    expect(stats.timeAlive).toBeGreaterThan(0);
+    expect(scoreLife(stats, cfg.score)).toEqual(scoreLife(lifeStats(victim, deathTime), cfg.score));
     expect(remote.world.getPlayer(victim.id)).toBeUndefined();
     expect(remote.focusId).toBe(big.id);
 

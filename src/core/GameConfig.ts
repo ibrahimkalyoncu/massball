@@ -491,6 +491,32 @@ export interface GameConfig {
     ringColor: number;
     threatColor: number;
   };
+  /**
+   * The score of one life (core/Score.ts, scoreLife): each stat of the life
+   * (PlayerStats, counted by StatsSystem) times its weight, each part rounded
+   * to whole points. The points of all lives add up to the saved points total.
+   */
+  score: {
+    /** Points per unit of peak mass (0.1 = 1 point per 10 mass). */
+    perPeakMass: number;
+    /**
+     * Bonus for the best rank by mass in the life (1 = the heaviest player).
+     * Index 0 is rank 1; ranks after the end of the list give nothing.
+     */
+    rankBonus: number[];
+    /** Points per second as the heaviest player (the king, with the crown). */
+    perKingSecond: number;
+    /** Points per player killed whole (absorbed, or crashed by fire). */
+    perKill: number;
+    /** Points per bite out of another player. */
+    perBite: number;
+    /** Points per player set on fire. */
+    perBurn: number;
+    /** Points per fire hit that broke pieces off a player that lived on (a hit that kills is a kill). */
+    perCrash: number;
+    /** Points per second alive (0.2 = 1 point per 5 s). */
+    perSecondAlive: number;
+  };
 }
 
 /** Candy colors of the small food. */
@@ -745,6 +771,17 @@ export function createConfig(): GameConfig {
       dotColor: 0xc9b8ff,
       ringColor: 0xd9ccff,
       threatColor: 0xff4d6d,
+    },
+    score: {
+      perPeakMass: 0.1,
+      rankBonus: [300, 150, 100, 50, 50],
+      perKingSecond: 2,
+      perKill: 100,
+      perBite: 15,
+      // A fire hit on a heavier player gives a burn and a crash: 30 points together.
+      perBurn: 10,
+      perCrash: 20,
+      perSecondAlive: 0.2,
     },
   };
 }

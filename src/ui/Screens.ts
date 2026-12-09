@@ -1,11 +1,46 @@
 import { SLIME_COLORS } from '../core/GameConfig';
 import { isNativeApp } from '../core/Platform';
+import type { LifeScore, ScorePart } from '../core/Score';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
 import { onTap } from './tap';
 
 export type { DeathInfo } from '../networking/Protocol';
+
+/** The score part of the death screen. */
+export interface DeathScore {
+  /** The score of the life that ended. */
+  score: LifeScore;
+  /** The points total, with this life. */
+  points: number;
+  /** The life beat the best score of one life. */
+  newBest: boolean;
+}
+
+/** Whole points with thousands separators: 12345 -> "12,345". */
+function formatPoints(points: number): string {
+  return Math.round(points).toLocaleString('en-US');
+}
+
+/** The stat of a score part, in the unit of the part. */
+function partValue(part: ScorePart): string {
+  switch (part.id) {
+    case 'mass':
+      return formatMass(part.value);
+    case 'rank':
+      return `#${part.value}`;
+    case 'king':
+    case 'time':
+      return formatTime(part.value);
+    default:
+      return String(part.value);
+  }
+}
+
+function scoreRow(label: string, value: string, points: string): string {
+  return `<li><span class="part-label">${label}</span><span class="part-value">${value}</span><span class="part-points">${points}</span></li>`;
+}
 
 // The storage key keeps the old name (Massball): saved names stay after the rename.
 const NAME_KEY = 'massball.name';
@@ -36,6 +71,7 @@ export class Screens {
   private readonly nameInput: HTMLInputElement;
   private readonly playButton: HTMLButtonElement;
   private readonly statusEl: HTMLElement;
+  private readonly pointsEl: HTMLElement;
   private onPlay: ((name: string) => void) | null = null;
   private onTutorial: (() => void) | null = null;
   private onMode: (() => void) | null = null;
@@ -70,6 +106,7 @@ export class Screens {
           <input class="name" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button class="play" type="button">Play</button>
         </form>
+        <p class="points-line" hidden></p>
         <p class="online-status" hidden></p>
         <div class="start-buttons">
           <button class="howto learn" type="button">How to play</button>
@@ -110,10 +147,12 @@ export class Screens {
     const form = this.start.querySelector<HTMLFormElement>('.play-form');
     const playButton = this.start.querySelector<HTMLButtonElement>('.play');
     const statusEl = this.start.querySelector<HTMLElement>('.online-status');
-    if (!input || !form || !playButton || !statusEl) throw new Error('Start screen markup is missing');
+    const pointsEl = this.start.querySelector<HTMLElement>('.points-line');
+    if (!input || !form || !playButton || !statusEl || !pointsEl) throw new Error('Start screen markup is missing');
     this.nameInput = input;
     this.playButton = playButton;
     this.statusEl = statusEl;
+    this.pointsEl = pointsEl;
     try {
       this.nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
     } catch {
@@ -228,6 +267,12 @@ export class Screens {
     this.updatePlayLabel();
   }
 
+  /** The points total and the best score of one life (start screen). Hidden until the first points. */
+  setPoints(points: number, best: number): void {
+    this.pointsEl.hidden = points <= 0;
+    this.pointsEl.innerHTML = `<b>${formatPoints(points)}</b> points &middot; best life <b>${formatPoints(best)}</b>`;
+  }
+
   /** A line over the buttons, for example "3 players online". */
   setOnlineStatus(text: string | null): void {
     this.statusEl.hidden = !text;
@@ -275,17 +320,23 @@ export class Screens {
     this.pause.classList.add('hidden');
   }
 
-  showDeath(info: DeathInfo): void {
+  /**
+   * The death screen: who killed you, the score of the life with its parts
+   * (the stats that gave points, the biggest first) and the points total.
+   */
+  showDeath(info: DeathInfo, result: DeathScore): void {
+    const rows = result.score.parts.map((p) => scoreRow(p.label, partValue(p), `+${formatPoints(p.points)}`));
+    if (info.levels) rows.push(scoreRow('Level', `L${info.maxLevel}`, ''));
     this.death.innerHTML = `
       <div class="panel">
         <p class="absorbed">${info.cause === 'crashed' ? 'Crashed by' : 'Absorbed by'}</p>
         <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>
-        <dl class="stats">
-          <div><dt>Max mass</dt><dd>${formatMass(info.maxMass)}</dd></div>
-          ${info.levels ? `<div><dt>Level</dt><dd>L${info.maxLevel}</dd></div>` : ''}
-          <div><dt>Kills</dt><dd>${info.kills}</dd></div>
-          <div><dt>Time</dt><dd>${formatTime(info.timeAlive)}</dd></div>
-        </dl>
+        <p class="life-score">
+          <span class="score-value">+${formatPoints(result.score.total)}</span><span class="score-unit">points</span>
+          ${result.newBest ? '<span class="new-best">New best</span>' : ''}
+        </p>
+        ${rows.length > 0 ? `<ul class="score-parts">${rows.join('')}</ul>` : ''}
+        <p class="score-total">Total <b>${formatPoints(result.points)}</b> points</p>
         <button class="play again" type="button">Play again</button>
         ${this.onMenu ? '<div class="start-buttons"><button class="howto menu" type="button">Menu</button></div>' : ''}
       </div>`;

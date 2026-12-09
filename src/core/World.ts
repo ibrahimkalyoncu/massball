@@ -16,6 +16,7 @@ import { updateFlameRings, updateRingPieces } from '../systems/FlameRingSystem';
 import { applyMovementForces, prepareMovement } from '../systems/MovementSystem';
 import { updateFragments } from '../systems/ShatterSystem';
 import { findPlayerSpawnPoint, updateSpawns } from '../systems/SpawnSystem';
+import { updateStats } from '../systems/StatsSystem';
 import { applyStoneHits, updateStoneItems, updateStoneTimers, type StoneItem } from '../systems/StoneSystem';
 import type { GameEvent, KillCause } from './Events';
 import { SLIME_COLORS, type GameConfig } from './GameConfig';
@@ -97,6 +98,8 @@ export class World {
     let t = prof ? performance.now() : 0;
     this.stepping = true;
     this.flush();
+    // The events of this tick start here (StatsSystem counts them).
+    const firstEvent = this.events.length;
 
     // 1. Capture the current state (render interpolation uses it).
     const entities = this.entities;
@@ -144,11 +147,13 @@ export class World {
     updateStoneItems(this, dt);
     if (prof) t = this.mark(prof, 'contacts', t);
 
-    // 9. Mass-driven state, then apply all adds and removes together.
+    // 9. Mass-driven state, the life stats (before the flush, so the players
+    //    that died in this tick still count), then apply all adds and removes together.
     updateDecay(this, dt);
     updateBurning(this, dt);
     updateCompression(this);
     updateSpawns(this, dt);
+    updateStats(this, firstEvent, dt);
     this.flush();
     this.hash.build(this.entities);
     if (prof) this.mark(prof, 'spawn+flush', t);
@@ -304,9 +309,11 @@ export class World {
     this.hasRemovals = true;
   }
 
-  /** Bookkeeping when `killer` kills `victim`; the caller already moved or released its mass. */
+  /**
+   * Bookkeeping when `killer` kills `victim`; the caller already moved or
+   * released its mass. StatsSystem counts the kill from the event.
+   */
   onPlayerKilled(victim: Player, killer: Player, cause: KillCause): void {
-    killer.stats.kills++;
     this.arenaMassPool += victim.boostDebt + victim.burnDebt;
     victim.boostDebt = 0;
     victim.burnDebt = 0;
