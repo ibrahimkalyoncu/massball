@@ -46,6 +46,8 @@ export class RemoteWorld {
   private readonly delayTicks: number;
   private readonly tracks = new Map<number, Track>();
   private readonly info = new Map<number, PlayerInfo>();
+  /** The last points from the server, by player id (a new player gets them when it appears). */
+  private readonly scores = new Map<number, number>();
   private readonly queue: Snapshot[] = [];
   private pending: Pending[] = [];
   private pendingHead = 0;
@@ -81,6 +83,22 @@ export class RemoteWorld {
       const track = this.tracks.get(p.id);
       if (track && track.e.kind === Kind.Player) applyInfo(track.e as Player, p);
     }
+  }
+
+  /** The points of the players and the king ('scores' message). The values from the network are checked. */
+  setScores(king: unknown, list: unknown): void {
+    if (!Array.isArray(list)) return;
+    this.scores.clear();
+    for (let i = 0; i + 1 < list.length; i += 2) {
+      const id: unknown = list[i];
+      const points: unknown = list[i + 1];
+      if (typeof id !== 'number' || typeof points !== 'number' || !Number.isFinite(points)) continue;
+      this.scores.set(id, Math.max(0, Math.round(points)));
+    }
+    for (const t of this.tracks.values()) {
+      if (t.e.kind === Kind.Player) (t.e as Player).score = this.scores.get(t.e.id) ?? 0;
+    }
+    this.world.kingId = typeof king === 'number' && Number.isInteger(king) ? king : -1;
   }
 
   addEvents(list: readonly [number, GameEvent][]): void {
@@ -152,6 +170,7 @@ export class RemoteWorld {
         const info = this.info.get(ps.id);
         const p = new Player(ps.id, '…', info?.bot ?? false, ps.mass, world.time);
         if (info) applyInfo(p, info);
+        p.score = this.scores.get(ps.id) ?? 0;
         p.setPosition(ps.x, ps.y);
         t = { e: p, fromX: ps.x, fromY: ps.y, toX: ps.x, toY: ps.y, inserted: true, addAt: 0, removeAt: -1 };
         this.tracks.set(ps.id, t);

@@ -24,8 +24,10 @@ import { refreshPlayerDerived } from './CompressionSystem';
  *    the hit player can take them back only after `emberImmune` s. Pieces
  *    and embers lighter than `dustMass` burn away: their mass goes back to
  *    the arena.
- * When the player slows down, the flame burns down and goes out after
- * `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
+ * Boost is the flame button: a player that boosts is on fire at once and
+ * stays on fire while it boosts; its heat fills in `boostFillTime` s.
+ * When the player lets go and slows down, the flame burns down from its heat
+ * and goes out after at most `burnOutTime` s (speed fills it again). Heat that did not ignite yet goes
  * in `coolDownTime` s.
  */
 
@@ -36,6 +38,15 @@ export function updateHeat(world: World, dt: number): void {
     if (!f.enabled) {
       p.heat = 0;
       p.blazing = false;
+      continue;
+    }
+    // Boost is the flame button: on fire at once, until the player lets go.
+    if (p.boosting && Number.isFinite(f.boostFillTime)) {
+      p.heat = Math.min(1, p.heat + dt / Math.max(1e-6, f.boostFillTime));
+      if (!p.blazing) {
+        p.blazing = true;
+        world.events.push({ type: 'fire', playerId: p.id, x: p.x, y: p.y, on: true });
+      }
       continue;
     }
     const speedOver = Math.sqrt(p.vx * p.vx + p.vy * p.vy) - f.igniteSpeed;

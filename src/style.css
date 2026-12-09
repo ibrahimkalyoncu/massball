@@ -267,7 +267,7 @@ body {
   color: var(--muted);
 }
 
-.hud-board li:first-child .rank {
+.hud-board li.king .rank {
   color: var(--gold);
 }
 
@@ -299,7 +299,7 @@ body {
   white-space: nowrap;
 }
 
-.hud-board .mass {
+.hud-board .points {
   font-variant-numeric: tabular-nums;
 }
 

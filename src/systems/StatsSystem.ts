@@ -1,3 +1,4 @@
+import { liveScore } from '../core/Score';
 import type { World } from '../core/World';
 import type { Player } from '../entities/Player';
 
@@ -17,9 +18,12 @@ const RANK_INTERVAL = 1;
  * - burns: `burn` events,
  * - crashes: `crash` events of a hit that did not kill. A hit that kills
  *   also gives a `playerKilled` event: it counts once, as a kill.
- * - king time: every tick, the heaviest player (the one with the crown),
- * - best rank: once per second, all players by mass.
- * A player at the start mass has no rank and is not king.
+ * - points: every tick, the score of the life so far (Player.score),
+ * - king time: every tick, the player with the most points (the king, with
+ *   the crown: World.kingId),
+ * - best rank: once per second, all players by points.
+ * A player that never grew past the start mass has no rank and is not king:
+ * when a match starts, all players have about the same points.
  */
 export function updateStats(world: World, firstEvent: number, dt: number): void {
   const events = world.events;
@@ -52,33 +56,33 @@ export function updateStats(world: World, firstEvent: number, dt: number): void 
     }
   }
 
-  // The king: the heaviest live player. On equal mass the first in the list
-  // wins, as for the crown of the renderer.
-  const startMass = world.config.mass.initial;
+  // The points, and the king: the most points. On equal points the first in
+  // the list wins.
+  const cfg = world.config;
+  const startMass = cfg.mass.initial;
   let king: Player | null = null;
   for (const p of world.players) {
-    if (p.alive && (!king || p.mass > king.mass)) king = p;
+    if (!p.alive) continue;
+    p.score = liveScore(p, world.time, cfg.score);
+    if (p.stats.maxMass > startMass && (!king || p.score > king.score)) king = p;
   }
-  if (king && king.mass > startMass) {
+  world.kingId = king ? king.id : -1;
+  if (king) {
     king.stats.kingTime += dt;
     king.stats.bestRank = 1;
+    king.score = liveScore(king, world.time, cfg.score);
   }
 
-  const every = Math.max(1, Math.round(RANK_INTERVAL * world.config.simulation.tickRate));
+  const every = Math.max(1, Math.round(RANK_INTERVAL * cfg.simulation.tickRate));
   if (world.tick % every === 0) rankPlayers(world, startMass);
 }
 
-/**
- * Sets the best rank of every live player from the order by mass. A player
- * at the start mass gets no rank (and no king time): when a match starts
- * all players have the same mass, and only the order of the list would decide.
- */
+/** Sets the best rank of every live player that grew past the start mass, from the order by points. */
 function rankPlayers(world: World, startMass: number): void {
-  // A stable sort: on equal mass the order of the list decides, as for the king.
-  const ranked = world.players.filter((p) => p.alive).sort((a, b) => b.mass - a.mass);
+  // A stable sort: on equal points the order of the list decides, as for the king.
+  const ranked = world.players.filter((p) => p.alive && p.stats.maxMass > startMass).sort((a, b) => b.score - a.score);
   for (let i = 0; i < ranked.length; i++) {
     const p = ranked[i];
-    if (p.mass <= startMass) break;
     if (p.stats.bestRank === 0 || i + 1 < p.stats.bestRank) p.stats.bestRank = i + 1;
   }
 }

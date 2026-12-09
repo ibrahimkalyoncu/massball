@@ -207,7 +207,7 @@ export class BotBrain {
         }
         if (!burnable(o, ringMaker, shield)) continue;
         if (p.mass >= o.mass * ratio) continue;
-        // The bigger the target, the better (the king most of all).
+        // The bigger the target, the better (the heaviest most of all).
         const score = Math.sqrt(o.mass / p.mass) / (d + 200);
         if (score > best) {
           best = score;
@@ -220,8 +220,11 @@ export class BotBrain {
         else this.charge = 0;
       }
     }
+    // Boost lights the flame at once (fire.boostFillTime); without it, only a fast enough bot catches fire.
     const canIgnite =
-      fire.enabled && playerMaxSpeed(p.mass, cfg) * cfg.boost.speedMultiplier >= fire.igniteSpeed * 1.03 && p.mass > cfg.mass.min + 15;
+      fire.enabled &&
+      (Number.isFinite(fire.boostFillTime) || playerMaxSpeed(p.mass, cfg) * cfg.boost.speedMultiplier >= fire.igniteSpeed * 1.03) &&
+      p.mass > cfg.mass.min + 15;
 
     // Absorbing a player shatters the absorber for a while. Skip the meal if
     // somebody nearby could then absorb the smaller core.
@@ -399,7 +402,9 @@ export class BotBrain {
       chase = prey.id;
       const d = Math.sqrt(dirX * dirX + dirY * dirY);
       const away = (prey.vx * dirX + prey.vy * dirY) / (d || 1);
+      // Boost is a flame (fire.boostFillTime): it would crash the prey, so a bot that wants to eat it does not boost.
       boost =
+        !Number.isFinite(cfg.fire.boostFillTime) &&
         d < 420 * Math.max(1, style.boostUse) &&
         p.mass > 250 + 200 * (1 - pers.aggression) &&
         away > 60 &&

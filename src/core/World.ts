@@ -64,6 +64,11 @@ export class World {
   readonly fireballs: Fireball[] = [];
   /** Id of the last fireball. */
   fireballSerial = 0;
+  /**
+   * The king: the player with the most points in this life, with the crown
+   * (-1: none). StatsSystem sets it; online, the server sends it.
+   */
+  kingId = -1;
   private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
 
   /** Stone items (StoneSystem). Empty until the arena is filled. */

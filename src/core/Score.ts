@@ -13,9 +13,9 @@ export interface LifeStats {
   peakMass: number;
   /** Seconds from the spawn to the death (steps of 0.1 s). */
   timeAlive: number;
-  /** Best rank by mass (1 = the heaviest player); 0 = not ranked. */
+  /** Best rank by points (1 = the king); 0 = not ranked. */
   bestRank: number;
-  /** Seconds as the heaviest player (steps of 0.1 s). */
+  /** Seconds as the king, the player with the most points (steps of 0.1 s). */
   kingTime: number;
   kills: number;
   bites: number;
@@ -78,7 +78,7 @@ export function scoreLife(stats: LifeStats, cfg: ScoreConfig): LifeScore {
   const rank = Math.floor(clean(stats.bestRank));
   const all: ScorePart[] = [
     part('mass', 'Peak mass', stats.peakMass, cfg.perPeakMass),
-    { id: 'rank', label: 'Best rank', value: rank, points: rank >= 1 ? Math.round(cfg.rankBonus[rank - 1] ?? 0) : 0 },
+    { id: 'rank', label: 'Best rank', value: rank, points: rankPoints(rank, cfg) },
     part('king', 'King', stats.kingTime, cfg.perKingSecond),
     part('kills', 'Kills', stats.kills, cfg.perKill),
     part('bites', 'Bites', stats.bites, cfg.perBite),
@@ -95,5 +95,33 @@ export function scoreLife(stats: LifeStats, cfg: ScoreConfig): LifeScore {
 
 function part(id: ScorePartId, label: string, value: number, weight: number): ScorePart {
   const v = clean(value);
-  return { id, label, value: v, points: Math.round(v * weight) };
+  return { id, label, value: v, points: points(v, weight) };
+}
+
+function points(value: number, weight: number): number {
+  return Math.round(clean(value) * weight);
+}
+
+function rankPoints(rank: number, cfg: ScoreConfig): number {
+  const r = Math.floor(clean(rank));
+  return r >= 1 ? Math.round(cfg.rankBonus[r - 1] ?? 0) : 0;
+}
+
+/**
+ * The points of the life of `p` so far, at world time `time`: the same total
+ * as scoreLife(lifeStats(p, time), cfg), without new objects (StatsSystem
+ * calls it for every player in every tick).
+ */
+export function liveScore(p: Player, time: number, cfg: ScoreConfig): number {
+  const s = p.stats;
+  return (
+    points(Math.round(s.maxMass), cfg.perPeakMass) +
+    rankPoints(s.bestRank, cfg) +
+    points(tenths(s.kingTime), cfg.perKingSecond) +
+    points(s.kills, cfg.perKill) +
+    points(s.bites, cfg.perBite) +
+    points(s.burns, cfg.perBurn) +
+    points(s.crashes, cfg.perCrash) +
+    points(tenths(Math.max(0, time - s.spawnTime)), cfg.perSecondAlive)
+  );
 }

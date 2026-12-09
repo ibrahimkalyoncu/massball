@@ -147,7 +147,15 @@ export type ServerTextMessage =
   | { t: 'players'; list: PlayerInfo[] }
   /** Events near the client, each with its tick. */
   | { t: 'events'; list: [number, GameEvent][] }
-  | { t: 'died'; tick: number; killerId: number; info: DeathInfo };
+  | { t: 'died'; tick: number; killerId: number; info: DeathInfo }
+  /**
+   * The points of the live players (id, points pairs) and the king (-1:
+   * none), every SCORES_EVERY s. A client from before the points skips it.
+   */
+  | { t: 'scores'; king: number; list: number[] };
+
+/** Seconds between two 'scores' messages. */
+export const SCORES_EVERY = 0.5;
 
 // ------------------------------------------------------------------ snapshots
 

@@ -9,7 +9,7 @@ import { escapeHtml, formatMass } from './format';
 export type ToastTone = 'info' | 'good' | 'bad' | 'level';
 
 /**
- * DOM HUD: mass and compression level (top left), leaderboard (top right),
+ * DOM HUD: mass and compression level (top left), leaderboard of the points (top right),
  * short messages (top center) and an optional debug line.
  */
 export class Hud {
@@ -138,20 +138,16 @@ export class Hud {
     this.fireFillEl.style.width = `${(share * 100).toFixed(1)}%`;
   }
 
+  /** The leaderboard: the points of this life, the king first; on equal points the heavier player first. */
   private renderBoard(world: World, local: Player | null): void {
-    const sorted = [...world.players].sort((a, b) => b.mass - a.mass);
+    const king = world.kingId;
+    const key = (p: Player): number => (p.id === king ? Infinity : p.score);
+    const sorted = [...world.players].filter((p) => p.alive).sort((a, b) => key(b) - key(a) || b.mass - a.mass);
     const top = sorted.slice(0, 8);
-    let html = top
-      .map((p, i) => {
-        const me = local && p.id === local.id ? ' class="me"' : '';
-        return `<li${me}><span class="rank">${i + 1}</span>${dot(p)}<span class="name">${escapeHtml(p.name)}</span><span class="mass">${formatMass(p.mass)}</span></li>`;
-      })
-      .join('');
+    let html = top.map((p, i) => row(p, i + 1, local, king)).join('');
     if (local && !top.includes(local)) {
       const rank = sorted.indexOf(local) + 1;
-      if (rank > 0) {
-        html += `<li class="me"><span class="rank">${rank}</span>${dot(local)}<span class="name">${escapeHtml(local.name)}</span><span class="mass">${formatMass(local.mass)}</span></li>`;
-      }
+      if (rank > 0) html += row(local, rank, local, king);
     }
     if (html !== this.lastBoard) {
       this.boardEl.innerHTML = html;
@@ -170,6 +166,13 @@ export class Hud {
     this.debugEl.style.display = text ? 'block' : 'none';
     if (text) this.debugEl.textContent = text;
   }
+}
+
+/** One leaderboard line. The points use the short form of the mass (12.3k). */
+function row(p: Player, rank: number, local: Player | null, king: number): string {
+  const classes = [local && p.id === local.id ? 'me' : '', p.id === king ? 'king' : ''].filter(Boolean).join(' ');
+  const attr = classes ? ` class="${classes}"` : '';
+  return `<li${attr}><span class="rank">${rank}</span>${dot(p)}<span class="name">${escapeHtml(p.name)}</span><span class="points">${formatMass(p.score)}</span></li>`;
 }
 
 function dot(p: Player): string {

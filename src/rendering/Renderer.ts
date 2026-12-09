@@ -492,11 +492,11 @@ export class Renderer {
     sorted.length = 0;
     let ringCount = 0;
     const otherRings = world.config.render.otherRings;
-    let leader: Player | null = null;
+    // The crown: the king, the player with the most points (StatsSystem, or the server).
+    const leader = world.kingId >= 0 ? world.getPlayer(world.kingId) : null;
     const trailsOn = cfg.fire.enabled && cfg.fire.ring.enabled;
     this.warpSources.length = 0;
     for (const p of world.players) {
-      if (!leader || p.mass > leader.mass) leader = p;
       const x = p.prevX + (p.x - p.prevX) * alpha;
       const y = p.prevY + (p.y - p.prevY) * alpha;
       const range = p.gravityRange;

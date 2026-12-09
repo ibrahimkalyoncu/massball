@@ -363,6 +363,14 @@ export interface GameConfig {
      */
     wellHeatTime: number;
     /**
+     * Boost is the flame button: a player that boosts is on fire at once, at
+     * any speed and mass, until it lets go. While it boosts, its heat fills
+     * in this many seconds; after it lets go, the flame burns down from that
+     * heat (burnOutTime at full heat). So a short tap gives a short flame.
+     * Infinity = off (boost only heats with the speed).
+     */
+    boostFillTime: number;
+    /**
      * Seconds a blazing player stays on fire after it slows down below
      * igniteSpeed: the flame burns down from full heat. Speed fills it again.
      */
@@ -518,11 +526,11 @@ export interface GameConfig {
     /** Points per unit of peak mass (0.1 = 1 point per 10 mass). */
     perPeakMass: number;
     /**
-     * Bonus for the best rank by mass in the life (1 = the heaviest player).
-     * Index 0 is rank 1; ranks after the end of the list give nothing.
+     * Bonus for the best rank by points in the life (1 = the king). Index 0
+     * is rank 1; ranks after the end of the list give nothing.
      */
     rankBonus: number[];
-    /** Points per second as the heaviest player (the king, with the crown). */
+    /** Points per second as the king (the player with the most points, with the crown). */
     perKingSecond: number;
     /** Points per player killed whole (absorbed, or crashed by fire). */
     perKill: number;
@@ -717,6 +725,7 @@ export function createConfig(): GameConfig {
       heatSpread: 100,
       coolDownTime: 0.6,
       wellHeatTime: 0.4,
+      boostFillTime: 1,
       burnOutTime: 2.5,
       burnTime: 3.5,
       burnRate: 0.07,

@@ -79,7 +79,19 @@ describe('life stats', () => {
     expect(big.stats.kills).toBe(1);
   });
 
-  it('tracks the best rank by mass and the seconds as the king', () => {
+  it('the king is the player with the most points, not the heaviest', () => {
+    const world = testWorld();
+    const heavy = world.createPlayer('heavy', true, 3000, 1000, 1000);
+    const killer = world.createPlayer('killer', true, 2000, 7000, 1000);
+    killer.stats.kills = 5;
+    world.step();
+    expect(killer.score).toBeGreaterThan(heavy.score);
+    expect(world.kingId).toBe(killer.id);
+    expect(killer.stats.bestRank).toBe(1);
+    expect(killer.score).toBe(scoreLife(lifeStats(killer, world.time - world.dt), world.config.score).total);
+  });
+
+  it('tracks the best rank by points and the seconds as the king', () => {
     const world = testWorld();
     const heavy = world.createPlayer('heavy', true, 3000, 1000, 1000);
     const middle = world.createPlayer('middle', true, 2000, 7000, 1000);

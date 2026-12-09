@@ -15,6 +15,7 @@ import {
   neutralFlags,
   PROTOCOL_VERSION,
   moveStep,
+  SCORES_EVERY,
   writeEaten,
   writeItem,
   writeMove,
@@ -299,6 +300,14 @@ export class Room {
     }
     this.died.length = 0;
     if (tick % this.options.snapshotEvery === 0) this.sendSnapshots();
+    if (tick % Math.max(1, Math.round(SCORES_EVERY / world.dt)) === 0) this.sendScores();
+  }
+
+  /** The points of all live players and the king, for the leaderboard and the crown. */
+  private sendScores(): void {
+    const list: number[] = [];
+    for (const p of this.world.players) if (p.alive) list.push(p.id, p.score);
+    this.broadcastText({ t: 'scores', king: this.world.kingId, list });
   }
 
   private sendSnapshots(): void {

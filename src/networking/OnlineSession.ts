@@ -180,6 +180,9 @@ export class OnlineSession {
       case 'died':
         this.remote.addDeath(msg.tick, msg.killerId, msg.info);
         break;
+      case 'scores':
+        this.remote.setScores(msg.king, msg.list);
+        break;
       default:
         break;
     }

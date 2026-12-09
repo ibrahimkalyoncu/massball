@@ -11,9 +11,9 @@ export interface PlayerStats {
   /** Players killed whole (absorbed, or crashed by fire). */
   kills: number;
   maxLevel: number;
-  /** Best rank by mass (1 = the heaviest player); 0 = not ranked yet. */
+  /** Best rank by points (1 = the king); 0 = not ranked yet. */
   bestRank: number;
-  /** Seconds as the heaviest player (the king). */
+  /** Seconds as the king (the player with the most points). */
   kingTime: number;
   /** Bites out of other players. */
   bites: number;
@@ -104,6 +104,11 @@ export class Player extends Entity {
   effectiveDrag = 0;
 
   stats: PlayerStats;
+  /**
+   * The points of this life so far (core/Score.liveScore). StatsSystem sets
+   * it every tick; online, the server sends it (networking/RemoteWorld).
+   */
+  score = 0;
 
   constructor(id: number, name: string, isBot: boolean, mass: number, time: number) {
     super(id, Kind.Player, mass, 0x8ef03c);
