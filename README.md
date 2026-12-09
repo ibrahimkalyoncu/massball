@@ -148,7 +148,7 @@ src/
   rendering/   Renderer, JellyRenderer (liquid bodies), SlimeRenderer (body and face), Goo (liquid necks), GravityFieldRenderer (rings),
                BackgroundRenderer (backdrop, gravity specks, wall), NeutralRenderer (particles), Fire (flames), FlameTrails (flame trails and ring blasts), StoneItems, Textures, Effects,
                Camera, Colors
-  input/       PlayerCommand, TouchJoystick, MobileControls, KeyboardInput, InputManager
+  input/       PlayerCommand, TouchJoystick, TouchSwipe + SwipeSteer (swipe steering), Steering (the saved choice), MobileControls, KeyboardInput, InputManager
   networking/  Protocol (messages, binary snapshots), Room (server arena, shared with the tests), OnlineSession (WebSocket client),
                RemoteWorld (client copy of the server arena, interpolation), LocalTransport (solo), ServerAddress, Bytes
   tutorial/    TutorialScript (lessons, Snack, Big and Giant, progress; no DOM)
