@@ -20,7 +20,7 @@ import { matchOver, nextMatch, startMatch } from '../systems/MatchSystem';
 import { populateArena } from '../systems/SpawnSystem';
 import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
-import { Hud } from '../ui/Hud';
+import { Hud, type ToastTone } from '../ui/Hud';
 import { Screens, type DeathInfo, type DeathScore } from '../ui/Screens';
 import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent, KillCause } from './Events';
@@ -820,8 +820,34 @@ export class Game {
   private handleUiEvents(events: readonly GameEvent[]): void {
     const id = this.localId;
     if (id < 0) return;
+    // A blast shows last, so its toast wins over the crash and burn toasts it causes.
+    let boom: [string, ToastTone] | null = null;
     for (const e of events) {
       switch (e.type) {
+        case 'fireball': {
+          if (!e.formed || e.trapped.length === 0) break;
+          if (e.playerId === id) {
+            const points = Math.round(this.cfg.score.perTrap * e.trapped.length);
+            this.hud.toast(`You trapped ${this.names(e.trapped)}! +${points}`, 2.4, 'good');
+          } else if (e.trapped.includes(id)) {
+            this.hud.toast(`${this.nameOf(e.playerId)} trapped you! Get out before it blows`, 2.4, 'bad');
+          }
+          break;
+        }
+        case 'fireballBlast': {
+          const victims = e.victims ?? [];
+          if (victims.length === 0) break;
+          const killed = victims.filter((v) => v.killed).map((v) => v.name);
+          const hurt = victims.map((v) => v.name);
+          if (e.playerId === id) {
+            boom = killed.length > 0 ? [`BOOM! You blew up ${listNames(killed)}`, 'good'] : [`BOOM! You hit ${listNames(hurt)}`, 'good'];
+          } else if (victims.some((v) => v.id === id)) {
+            boom = [`${this.nameOf(e.playerId)} boomed you!`, 'bad'];
+          } else if (killed.length > 0 && !boom) {
+            boom = [`${this.nameOf(e.playerId)} boomed ${listNames(killed)}!`, 'info'];
+          }
+          break;
+        }
         case 'compress':
           if (e.playerId === id) this.hud.toast(`Compressed! Level ${e.level}`, 2.2, 'level');
           break;
@@ -879,5 +905,22 @@ export class Game {
           break;
       }
     }
+    if (boom) this.hud.toast(boom[0], 2.6, boom[1]);
   }
+
+  private nameOf(playerId: number): string {
+    return this.world.getPlayer(playerId)?.name ?? 'A player';
+  }
+
+  private names(ids: readonly number[]): string {
+    return listNames(ids.map((i) => this.world.getPlayer(i)?.name ?? 'a player'));
+  }
+}
+
+/** "A", "A and B", "A, B and 2 more". */
+function listNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? 'nobody';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
 }

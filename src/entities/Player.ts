@@ -25,10 +25,12 @@ export interface PlayerStats {
   ringKills: number;
   /** Players hurt by the blast of this player's fireball that lived on. */
   ringHits: number;
+  /** Players trapped in this player's fireballs. */
+  traps: number;
 }
 
 export function createStats(time: number, mass: number): PlayerStats {
-  return { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0, bestRank: 0, kingTime: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0 };
+  return { spawnTime: time, maxMass: mass, kills: 0, maxLevel: 0, bestRank: 0, kingTime: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, traps: 0 };
 }
 
 /** A player body. Humans and bots use this same class and the same rules. */

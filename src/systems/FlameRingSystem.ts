@@ -284,15 +284,15 @@ export function formFireball(world: World, s: Player, poly: readonly number[]): 
     b.limits.push(Math.max(radius - t.radius, d));
   }
   world.fireballs.push(b);
-  announce(world, b, fuse);
+  announce(world, b, fuse, true);
   return b;
 }
 
 /** The 'fireball' event: the countdown shows Math.ceil(`left`). */
-function announce(world: World, b: Fireball, left: number): void {
+function announce(world: World, b: Fireball, left: number, formed = false): void {
   const trapped: number[] = [];
   for (const t of b.trapped) if (t.alive) trapped.push(t.id);
-  world.events.push({ type: 'fireball', id: b.id, playerId: b.owner.id, x: b.x, y: b.y, radius: b.radius, reach: b.reach, left, trapped });
+  world.events.push({ type: 'fireball', id: b.id, playerId: b.owner.id, x: b.x, y: b.y, radius: b.radius, reach: b.reach, left, trapped, formed });
 }
 
 /** Counts the fireballs down and explodes those whose fuse has burned. */
@@ -396,6 +396,7 @@ export function explodeFireball(world: World, b: Fireball): void {
     reach,
     hits: 0,
     kills: 0,
+    victims: [],
   };
   world.events.push(blast);
 
@@ -448,6 +449,7 @@ export function explodeFireball(world: World, b: Fireball): void {
     if (d <= R && owned && s.mass >= t.mass * ratio && (held || !t.absorbProtected)) {
       // Inside, and light enough for the owner: it breaks and dies.
       crashKill(world, s, t, nx, ny, pop, seekId);
+      blast.victims?.push({ id: t.id, name: t.name, killed: true });
       blast.hits++;
       blast.kills++;
       continue;
@@ -457,6 +459,7 @@ export function explodeFireball(world: World, b: Fireball): void {
     // A body that touches the fireball catches fire.
     const burn = t.burnImmune <= 0 && d < R + t.radius;
     ignite(world, s, t, t.x, t.y, share, nx, ny, pop, seekId, burn);
+    blast.victims?.push({ id: t.id, name: t.name, killed: false });
     blast.hits++;
   }
 }

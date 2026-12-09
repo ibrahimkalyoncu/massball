@@ -30,7 +30,7 @@ const SEEDS = Array.from({ length: Number(env?.BALANCE_SEEDS) || 3 }, (_, i) => 
 const SECONDS = 300;
 /** Other weights to compare, for example SCORE_WEIGHTS='{"perBurn":10,"perCrash":20}'. */
 const WEIGHTS = JSON.parse(env?.SCORE_WEIGHTS || '{}') as Partial<ScoreConfig>;
-const PARTS: ScorePartId[] = ['mass', 'rank', 'king', 'kills', 'bites', 'burns', 'crashes', 'time'];
+const PARTS: ScorePartId[] = ['mass', 'rank', 'king', 'kills', 'bites', 'burns', 'crashes', 'ringKills', 'ringHits', 'traps', 'time'];
 
 function run(seed: number, lives: Life[]): void {
   const cfg = createConfig();

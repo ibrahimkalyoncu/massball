@@ -195,6 +195,12 @@ describe('flame ring', () => {
     expect(victim.alive).toBe(false);
     const ball = events.find((e): e is FireballEvent => e.type === 'fireball');
     expect(ball?.trapped).toEqual([victim.id]);
+    expect(ball?.formed).toBe(true);
+    // The trap and the fireball kill count for the owner, and the blast names its victim.
+    expect(p.stats.traps).toBe(1);
+    expect(p.stats.ringKills).toBe(1);
+    const blast = events.find((e) => e.type === 'fireballBlast');
+    expect(blast?.type === 'fireballBlast' && blast.victims).toEqual([{ id: victim.id, name: 'victim', killed: true }]);
     const blastAt = events.findIndex((e) => e.type === 'fireballBlast');
     const killAt = events.findIndex((e) => e.type === 'playerKilled' && e.victimId === victim.id && e.cause === 'crashed');
     expect(blastAt).toBeGreaterThanOrEqual(0);

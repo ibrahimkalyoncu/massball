@@ -18,6 +18,7 @@ const RANK_INTERVAL = 1;
  * - burns: `burn` events,
  * - crashes: `crash` events of a hit that did not kill. A hit that kills
  *   also gives a `playerKilled` event: it counts once, as a kill.
+ * - traps: `fireball` events when a fireball forms, for the owner,
  * - fireball kills and hits: `fireballBlast` events, for the owner.
  * - points: every tick, the match points (Player.score: the earlier lives
  *   of the match and this life so far),
@@ -45,6 +46,12 @@ export function updateStats(world: World, firstEvent: number, dt: number): void 
       case 'burn': {
         const p = world.getPlayer(e.playerId);
         if (p) p.stats.burns++;
+        break;
+      }
+      case 'fireball': {
+        if (!e.formed || e.trapped.length === 0) break;
+        const p = world.getPlayer(e.playerId);
+        if (p) p.stats.traps += e.trapped.length;
         break;
       }
       case 'fireballBlast': {

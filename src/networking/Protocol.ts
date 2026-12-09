@@ -90,7 +90,7 @@ export function deathInfo(world: World, victim: Player, killer: Player, cause: K
  */
 export function deathStats(info: DeathInfo): LifeStats {
   const raw: unknown = info.stats;
-  const out: LifeStats = { peakMass: 0, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0 };
+  const out: LifeStats = { peakMass: 0, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, traps: 0 };
   if (raw && typeof raw === 'object') {
     const fields = raw as Partial<Record<keyof LifeStats, unknown>>;
     for (const key of LIFE_STAT_KEYS) out[key] = cleanNumber(fields[key]);

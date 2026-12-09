@@ -26,11 +26,13 @@ export interface LifeStats {
   ringKills: number;
   /** Players hurt by the blast of a fireball of this player that lived on. */
   ringHits: number;
+  /** Players trapped in a fireball of this player. */
+  traps: number;
 }
 
-export const LIFE_STAT_KEYS = ['peakMass', 'timeAlive', 'bestRank', 'kingTime', 'kills', 'bites', 'burns', 'crashes', 'ringKills', 'ringHits'] as const satisfies readonly (keyof LifeStats)[];
+export const LIFE_STAT_KEYS = ['peakMass', 'timeAlive', 'bestRank', 'kingTime', 'kills', 'bites', 'burns', 'crashes', 'ringKills', 'ringHits', 'traps'] as const satisfies readonly (keyof LifeStats)[];
 
-export type ScorePartId = 'mass' | 'rank' | 'king' | 'kills' | 'ringKills' | 'ringHits' | 'bites' | 'burns' | 'crashes' | 'time';
+export type ScorePartId = 'mass' | 'rank' | 'king' | 'kills' | 'ringKills' | 'ringHits' | 'traps' | 'bites' | 'burns' | 'crashes' | 'time';
 
 export interface ScorePart {
   id: ScorePartId;
@@ -67,6 +69,7 @@ export function lifeStats(p: Player, time: number): LifeStats {
     crashes: s.crashes,
     ringKills: s.ringKills,
     ringHits: s.ringHits,
+    traps: s.traps,
   };
 }
 
@@ -88,6 +91,7 @@ export function scoreLife(stats: LifeStats, cfg: ScoreConfig): LifeScore {
     part('king', 'King', stats.kingTime, cfg.perKingSecond),
     part('ringKills', 'Fireball kills', stats.ringKills, cfg.perRingKill),
     part('ringHits', 'Fireball hits', stats.ringHits, cfg.perRingHit),
+    part('traps', 'Traps', stats.traps, cfg.perTrap),
     part('kills', 'Kills', stats.kills, cfg.perKill),
     part('bites', 'Bites', stats.bites, cfg.perBite),
     part('burns', 'Burns', stats.burns, cfg.perBurn),
@@ -128,6 +132,7 @@ export function liveScore(p: Player, time: number, cfg: ScoreConfig): number {
     points(tenths(s.kingTime), cfg.perKingSecond) +
     points(s.ringKills, cfg.perRingKill) +
     points(s.ringHits, cfg.perRingHit) +
+    points(s.traps, cfg.perTrap) +
     points(s.kills, cfg.perKill) +
     points(s.bites, cfg.perBite) +
     points(s.burns, cfg.perBurn) +

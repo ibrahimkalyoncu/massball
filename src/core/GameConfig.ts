@@ -551,6 +551,8 @@ export interface GameConfig {
     perRingKill: number;
     /** Points per player hurt by the blast of the player's fireball that lived on (its burn and crash give points too). */
     perRingHit: number;
+    /** Points per player trapped in the player's fireball when it forms. */
+    perTrap: number;
   };
 }
 
@@ -817,10 +819,11 @@ export function createConfig(): GameConfig {
       seconds: 900,
     },
     score: {
-      perPeakMass: 0.1,
-      // Harder moves give more: a fireball kill 500 (400 + the kill), a
-      // fireball hit about 100 (70 + the crash and the burn), a kill 100, a
-      // fire hit on a heavier player 40 (crash + burn), a bite 20.
+      perPeakMass: 0.02,
+      // Harder moves give much more than mass: a fireball kill 1,000 (900 +
+      // the kill), a trap 200, a fireball hit about 190 (150 + the crash and
+      // the burn), a kill 100, a fire hit on a heavier player 40 (crash +
+      // burn), a bite 20, and 1 point per 50 mass.
       rankBonus: [],
       perKingSecond: 2,
       perKill: 100,
@@ -828,8 +831,9 @@ export function createConfig(): GameConfig {
       perBurn: 10,
       perCrash: 30,
       perSecondAlive: 0.2,
-      perRingKill: 400,
-      perRingHit: 70,
+      perRingKill: 900,
+      perRingHit: 150,
+      perTrap: 200,
     },
   };
 }

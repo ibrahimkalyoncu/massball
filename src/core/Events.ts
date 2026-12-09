@@ -93,12 +93,26 @@ export type GameEvent =
    * the number Math.ceil(`left`) and explodes `left` s later (the
    * 'fireballBlast' event). (x, y) and `radius`: the fireball. `reach`: the
    * radius of the blast. `trapped`: the players that cannot leave it.
+   * `formed`: true in the first event, when the fireball forms (the trap
+   * counts for the score then).
    */
-  | { type: 'fireball'; id: number; playerId: number; x: number; y: number; radius: number; reach: number; left: number; trapped: number[] }
+  | { type: 'fireball'; id: number; playerId: number; x: number; y: number; radius: number; reach: number; left: number; trapped: number[]; formed?: boolean }
   /**
    * Fireball `id` exploded. The blast hurt `hits` players (within `reach` of
    * (x, y)), and `kills` of them broke and died. The crash, burn and
-   * playerKilled events of the blast follow it.
+   * playerKilled events of the blast follow it. `victims`: the players it
+   * hurt, with their names (a killed one is gone when the client reads it).
    */
-  | { type: 'fireballBlast'; id: number; playerId: number; x: number; y: number; radius: number; reach: number; hits: number; kills: number }
+  | {
+      type: 'fireballBlast';
+      id: number;
+      playerId: number;
+      x: number;
+      y: number;
+      radius: number;
+      reach: number;
+      hits: number;
+      kills: number;
+      victims?: { id: number; name: string; killed: boolean }[];
+    }
   | { type: 'spawn'; playerId: number };

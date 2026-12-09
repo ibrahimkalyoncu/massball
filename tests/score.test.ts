@@ -15,7 +15,7 @@ function blazing(world: World, mass: number, x: number, y: number): Player {
 }
 
 function stats(edit: Partial<LifeStats>): LifeStats {
-  return { peakMass: 100, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, ...edit };
+  return { peakMass: 100, timeAlive: 0, bestRank: 0, kingTime: 0, kills: 0, bites: 0, burns: 0, crashes: 0, ringKills: 0, ringHits: 0, traps: 0, ...edit };
 }
 
 describe('life stats', () => {
@@ -138,9 +138,9 @@ describe('life stats', () => {
 
 describe('score', () => {
   // Fixed weights for the arithmetic (the game's weights can change).
-  const cfg = { ...createConfig().score, rankBonus: [300, 150, 100, 50, 50], perBite: 15, perCrash: 20 };
+  const cfg = { ...createConfig().score, perPeakMass: 0.1, rankBonus: [300, 150, 100, 50, 50], perBite: 15, perCrash: 20 };
 
-  it('gives the most for a fireball kill, then a fireball hit, a kill, a fire hit and a bite', () => {
+  it('gives the most for a fireball kill, then a trap, a fireball hit, a kill, a fire hit, a bite and mass', () => {
     const game = createConfig().score;
     const total = (edit: Partial<LifeStats>): number => scoreLife(stats({ peakMass: 0, ...edit }), game).total;
     // A fireball kill is a kill too; a fireball hit and a fire hit give a crash and a burn.
@@ -149,7 +149,10 @@ describe('score', () => {
     const kill = total({ kills: 1 });
     const fireHit = total({ crashes: 1, burns: 1 });
     const bite = total({ bites: 1 });
-    expect([ringKill, ringHit, kill, fireHit, bite]).toEqual([500, 110, 100, 40, 20]);
+    const trap = total({ traps: 1 });
+    expect([ringKill, trap, ringHit, kill, fireHit, bite]).toEqual([1000, 200, 190, 100, 40, 20]);
+    // Mass gives little: a 10,000 peak mass is worth a fireball hit.
+    expect(total({ peakMass: 10_000 })).toBe(200);
   });
 
   it('adds the weighted parts, rounded to whole points, the biggest first', () => {
