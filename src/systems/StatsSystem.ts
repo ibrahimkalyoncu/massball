@@ -19,8 +19,9 @@ const RANK_INTERVAL = 1;
  * - crashes: `crash` events of a hit that did not kill. A hit that kills
  *   also gives a `playerKilled` event: it counts once, as a kill.
  * - fireball kills and hits: `fireballBlast` events, for the owner.
- * - points: every tick, the score of the life so far (Player.score),
- * - king time: every tick, the player with the most points (the king, with
+ * - points: every tick, the match points (Player.score: the earlier lives
+ *   of the match and this life so far),
+ * - king time: every tick, the player with the most match points (the king, with
  *   the crown: World.kingId),
  * - best rank: once per second, all players by points.
  * A player that never grew past the start mass has no rank and is not king:
@@ -72,14 +73,14 @@ export function updateStats(world: World, firstEvent: number, dt: number): void 
   let king: Player | null = null;
   for (const p of world.players) {
     if (!p.alive) continue;
-    p.score = liveScore(p, world.time, cfg.score);
+    p.score = p.banked + liveScore(p, world.time, cfg.score);
     if (p.stats.maxMass > startMass && (!king || p.score > king.score)) king = p;
   }
   world.kingId = king ? king.id : -1;
   if (king) {
     king.stats.kingTime += dt;
     king.stats.bestRank = 1;
-    king.score = liveScore(king, world.time, cfg.score);
+    king.score = king.banked + liveScore(king, world.time, cfg.score);
   }
 
   const every = Math.max(1, Math.round(RANK_INTERVAL * cfg.simulation.tickRate));

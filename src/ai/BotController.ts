@@ -1,3 +1,4 @@
+import { liveScore } from '../core/Score';
 import type { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Player } from '../entities/Player';
@@ -23,6 +24,9 @@ export class BotBrain {
   readonly personality: Personality;
   playerId = -1;
   respawnIn = 0;
+  /** The points of the earlier lives in match `matchId` (systems/MatchSystem). */
+  matchPoints = 0;
+  matchId = -1;
   private thinkTimer = 0;
   private wanderAngle: number;
   private moveX = 0;
@@ -630,6 +634,7 @@ export class BotManager {
       if (!victim.isBot) return;
       const brain = this.brains.find((b) => b.playerId === victim.id);
       if (!brain) return;
+      if (brain.matchId === world.matchId) brain.matchPoints = victim.banked + liveScore(victim, world.time, world.config.score);
       brain.playerId = -1;
       brain.respawnIn = world.rng.range(world.config.bots.respawnDelayMin, world.config.bots.respawnDelayMax);
     });
@@ -665,8 +670,20 @@ export class BotManager {
         rng.angle(),
       );
       this.brains.push(brain);
-      brain.playerId = this.world.spawnPlayer(name, true).id;
+      this.spawn(brain);
     }
+  }
+
+  /** A new life for `brain`: it keeps the points of its earlier lives in this match. */
+  private spawn(brain: BotBrain): void {
+    const world = this.world;
+    if (brain.matchId !== world.matchId) {
+      brain.matchId = world.matchId;
+      brain.matchPoints = 0;
+    }
+    const p = world.spawnPlayer(brain.name, true);
+    p.banked = brain.matchPoints;
+    brain.playerId = p.id;
   }
 
   /** Call once per simulation tick, before world.step(). */
@@ -681,7 +698,7 @@ export class BotManager {
     for (const brain of this.brains) {
       if (brain.playerId < 0) {
         brain.respawnIn -= dt;
-        if (brain.respawnIn <= 0) brain.playerId = world.spawnPlayer(brain.name, true).id;
+        if (brain.respawnIn <= 0) this.spawn(brain);
         continue;
       }
       const p = world.getPlayer(brain.playerId);

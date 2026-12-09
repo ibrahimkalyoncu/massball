@@ -86,8 +86,10 @@ export class RemoteWorld {
   }
 
   /** The points of the players and the king ('scores' message). The values from the network are checked. */
-  setScores(king: unknown, list: unknown): void {
+  setScores(king: unknown, list: unknown, match?: unknown, end?: unknown): void {
     if (!Array.isArray(list)) return;
+    if (typeof match === 'number' && Number.isInteger(match)) this.world.matchId = match;
+    if (typeof end === 'number' && Number.isFinite(end)) this.world.matchEndsAt = end;
     this.scores.clear();
     for (let i = 0; i + 1 < list.length; i += 2) {
       const id: unknown = list[i];

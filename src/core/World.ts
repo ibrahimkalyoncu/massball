@@ -69,6 +69,9 @@ export class World {
    * (-1: none). StatsSystem sets it; online, the server sends it.
    */
   kingId = -1;
+  /** The match (systems/MatchSystem): its number and the world time when it ends (Infinity: no match). */
+  matchId = 0;
+  matchEndsAt = Infinity;
   private readonly skinCounts = new Int32Array(SLIME_COLORS.length);
 
   /** Stone items (StoneSystem). Empty until the arena is filled. */

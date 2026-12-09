@@ -3,7 +3,8 @@ import type { World } from '../core/World';
 import type { Player } from '../entities/Player';
 import { compressionProgress, thresholdForLevel } from '../physics/MassModel';
 import { levelColor, textOn, toCss } from '../rendering/Colors';
-import { escapeHtml, formatMass } from './format';
+import { matchLeft } from '../systems/MatchSystem';
+import { escapeHtml, formatMass, formatTime } from './format';
 
 /** Tone of a short message: the color of its frame. */
 export type ToastTone = 'info' | 'good' | 'bad' | 'level';
@@ -144,7 +145,9 @@ export class Hud {
     const key = (p: Player): number => (p.id === king ? Infinity : p.score);
     const sorted = [...world.players].filter((p) => p.alive).sort((a, b) => key(b) - key(a) || b.mass - a.mass);
     const top = sorted.slice(0, 8);
-    let html = top.map((p, i) => row(p, i + 1, local, king)).join('');
+    const left = matchLeft(world);
+    let html = Number.isFinite(left) ? `<li class="match-left${left < 60 ? ' ending' : ''}"><span class="name">Match</span><span class="points">${formatTime(Math.ceil(left))}</span></li>` : '';
+    html += top.map((p, i) => row(p, i + 1, local, king)).join('');
     if (local && !top.includes(local)) {
       const rank = sorted.indexOf(local) + 1;
       if (rank > 0) html += row(local, rank, local, king);

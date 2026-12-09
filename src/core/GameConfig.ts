@@ -517,6 +517,11 @@ export interface GameConfig {
     ringColor: number;
     threatColor: number;
   };
+  /** Matches (systems/MatchSystem): the points of all lives add up until the time is up. */
+  match: {
+    /** Length of a match in seconds (0: no end). */
+    seconds: number;
+  };
   /**
    * The score of one life (core/Score.ts, scoreLife): each stat of the life
    * (PlayerStats, counted by StatsSystem) times its weight, each part rounded
@@ -807,6 +812,9 @@ export function createConfig(): GameConfig {
       dotColor: 0xc9b8ff,
       ringColor: 0xd9ccff,
       threatColor: 0xff4d6d,
+    },
+    match: {
+      seconds: 900,
     },
     score: {
       perPeakMass: 0.1,

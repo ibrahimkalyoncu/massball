@@ -109,10 +109,13 @@ export class Player extends Entity {
 
   stats: PlayerStats;
   /**
-   * The points of this life so far (core/Score.liveScore). StatsSystem sets
-   * it every tick; online, the server sends it (networking/RemoteWorld).
+   * The match points: `banked` + the points of this life so far
+   * (core/Score.liveScore). StatsSystem sets it every tick; online, the
+   * server sends it (networking/RemoteWorld).
    */
   score = 0;
+  /** The points of the earlier lives of this player in this match (systems/MatchSystem): `score` starts from them. */
+  banked = 0;
 
   constructor(id: number, name: string, isBot: boolean, mass: number, time: number) {
     super(id, Kind.Player, mass, 0x8ef03c);

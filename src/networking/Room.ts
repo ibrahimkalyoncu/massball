@@ -1,17 +1,21 @@
 import { BotManager } from '../ai/BotController';
 import type { GameEvent, KillCause } from '../core/Events';
 import type { GameConfig } from '../core/GameConfig';
+import { scoreLife } from '../core/Score';
 import { World } from '../core/World';
 import { Kind } from '../entities/Entity';
 import type { Neutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
+import { matchOver, nextMatch, startMatch } from '../systems/MatchSystem';
 import { populateArena } from '../systems/SpawnSystem';
 import { ByteWriter } from './Bytes';
 import {
   Buttons,
   CloseCode,
   deathInfo,
+  deathStats,
   encodeText,
+  type DeathInfo,
   neutralFlags,
   PROTOCOL_VERSION,
   moveStep,
@@ -41,6 +45,12 @@ export interface RoomOptions {
   minBots: number;
   /** Seconds without input after which a player stops (a hidden tab, a lost connection). */
   inputTimeout: number;
+  /**
+   * Called when the life of a human player ends (a death or the end of the
+   * match) with its points, for the leaderboards. `key`: the player key the
+   * client sent with 'join' ('' = none).
+   */
+  onPoints: ((key: string, name: string, points: number) => void) | null;
 }
 
 const DEFAULT_OPTIONS: RoomOptions = {
@@ -48,6 +58,7 @@ const DEFAULT_OPTIONS: RoomOptions = {
   maxClients: 40,
   minBots: 8,
   inputTimeout: 0.6,
+  onPoints: null,
 };
 
 /** What a client already has of a neutral object (for the delta). */
@@ -72,6 +83,12 @@ export class RoomClient {
   lastInput = 0;
   readonly known = new Map<number, Known>();
   gen = 0;
+  /** The player key for the leaderboards ('' = none) and the name of the last join. */
+  key = '';
+  name = '';
+  /** The points of the earlier lives in match `matchId` (systems/MatchSystem). */
+  matchPoints = 0;
+  matchId = -1;
   /** Message budget: messages in the current second. */
   windowStart = 0;
   windowCount = 0;
@@ -119,6 +136,7 @@ export class Room {
     this.world = new World(cfg);
     this.step = moveStep(cfg.world.width, cfg.world.height);
     this.bots = new BotManager(this.world);
+    startMatch(this.world);
     populateArena(this.world);
     this.bots.setTarget(cfg.bots.count);
     this.world.killListeners.push((victim, killer, cause) => this.onKill(victim, killer, cause));
@@ -183,7 +201,7 @@ export class Room {
         this.hello(client, msg.v, msg.aspect);
         break;
       case 'join':
-        if (client.ready) this.join(client, msg.name);
+        if (client.ready) this.join(client, msg.name, msg.key);
         break;
       case 'input':
         this.input(client, msg);
@@ -217,9 +235,17 @@ export class Room {
     this.sendText(client, { t: 'players', list: this.world.players.map(playerInfo) });
   }
 
-  private join(client: RoomClient, rawName: unknown): void {
-    if (this.world.getPlayer(client.playerId)) return;
-    const p = this.world.spawnPlayer(cleanName(rawName), false);
+  private join(client: RoomClient, rawName: unknown, rawKey: unknown): void {
+    const world = this.world;
+    if (world.getPlayer(client.playerId)) return;
+    client.name = cleanName(rawName);
+    client.key = cleanKey(rawKey);
+    if (client.matchId !== world.matchId) {
+      client.matchId = world.matchId;
+      client.matchPoints = 0;
+    }
+    const p = world.spawnPlayer(client.name, false);
+    p.banked = client.matchPoints;
     client.playerId = p.id;
     client.spectateId = -1;
     client.lastInput = this.world.time;
@@ -296,18 +322,47 @@ export class Room {
     // The tick of a death is the tick its step ended on.
     for (const d of this.died) {
       if (!this.clients.has(d.client)) continue;
-      d.client.conn.send(encodeText({ t: 'died', tick, killerId: d.killer.id, info: deathInfo(world, d.victim, d.killer, d.cause) }));
+      const info = deathInfo(world, d.victim, d.killer, d.cause);
+      this.bank(d.client, d.victim, info);
+      d.client.conn.send(encodeText({ t: 'died', tick, killerId: d.killer.id, info }));
     }
     this.died.length = 0;
+    if (matchOver(world)) this.endMatch();
     if (tick % this.options.snapshotEvery === 0) this.sendSnapshots();
     if (tick % Math.max(1, Math.round(SCORES_EVERY / world.dt)) === 0) this.sendScores();
   }
 
-  /** The points of all live players and the king, for the leaderboard and the crown. */
+  /** The points of all live players, the king and the end of the match, for the leaderboard, the crown and the clock. */
   private sendScores(): void {
+    const world = this.world;
     const list: number[] = [];
-    for (const p of this.world.players) if (p.alive) list.push(p.id, p.score);
-    this.broadcastText({ t: 'scores', king: this.world.kingId, list });
+    for (const p of world.players) if (p.alive) list.push(p.id, p.score);
+    this.broadcastText({ t: 'scores', king: world.kingId, list, match: world.matchId, end: world.matchEndsAt });
+  }
+
+  /** The life of the player of `c` ended: its points go to the match points and the leaderboards. */
+  private bank(c: RoomClient, victim: Player, info: DeathInfo): void {
+    const points = scoreLife(deathStats(info), this.world.config.score).total;
+    if (c.matchId === this.world.matchId) c.matchPoints = victim.banked + points;
+    if (points > 0 && c.key) this.options.onPoints?.(c.key, c.name, points);
+  }
+
+  /** The time is up: the lives of all players end (the humans get their death message), and the next match starts. */
+  private endMatch(): void {
+    const world = this.world;
+    const tick = world.tick;
+    for (const c of this.clients) {
+      const p = world.getPlayer(c.playerId);
+      if (!p) continue;
+      const info = deathInfo(world, p, p, 'time');
+      this.bank(c, p, info);
+      c.conn.send(encodeText({ t: 'died', tick, killerId: p.id, info }));
+      c.playerId = -1;
+      c.spectateId = -1;
+    }
+    nextMatch(world);
+    this.updateBotTarget();
+    this.sendScores();
   }
 
   private sendSnapshots(): void {
@@ -485,6 +540,11 @@ function playerInfo(p: Player): PlayerInfo {
 }
 
 /** A printable name of 1-16 characters. */
+/** A player key from the client: 8 to 64 letters, digits and dashes, else '' (none). */
+export function cleanKey(raw: unknown): string {
+  return typeof raw === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(raw) ? raw : '';
+}
+
 export function cleanName(raw: unknown): string {
   const text = typeof raw === 'string' ? raw : '';
   // Control characters and the like go; letters of all languages and emoji stay.

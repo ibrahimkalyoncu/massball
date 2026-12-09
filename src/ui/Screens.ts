@@ -2,6 +2,7 @@ import { SLIME_COLORS } from '../core/GameConfig';
 import { isNativeApp } from '../core/Platform';
 import type { LifeScore, ScorePart } from '../core/Score';
 import { steeringLabel, type Steering } from '../input/Steering';
+import { LEADERBOARD_PERIODS, type LeaderboardPeriod, type LeaderboardResponse } from '../networking/Leaderboard';
 import type { DeathInfo } from '../networking/Protocol';
 import { toCss } from '../rendering/Colors';
 import { escapeHtml, formatMass, formatTime } from './format';
@@ -17,7 +18,11 @@ export interface DeathScore {
   points: number;
   /** The life beat the best score of one life. */
   newBest: boolean;
+  /** The points of the match so far, with this life. */
+  match: number;
 }
+
+const PERIOD_LABELS: Record<LeaderboardPeriod, string> = { week: 'Week', month: 'Month', year: 'Year', all: 'All time' };
 
 /** Whole points with thousands separators: 12345 -> "12,345". */
 function formatPoints(points: number): string {
@@ -68,6 +73,10 @@ export class Screens {
   private readonly start: HTMLElement;
   private readonly death: HTMLElement;
   private readonly pause: HTMLElement;
+  /** The leaderboards (week, month, year, all time). */
+  private readonly ranks: HTMLElement;
+  private loadRanks: ((period: LeaderboardPeriod) => Promise<LeaderboardResponse | null>) | null = null;
+  private ranksPeriod: LeaderboardPeriod = 'week';
   private readonly menuButton: HTMLButtonElement;
   private readonly nameInput: HTMLInputElement;
   private readonly playButton: HTMLButtonElement;
@@ -112,6 +121,7 @@ export class Screens {
         <p class="online-status" hidden></p>
         <div class="start-buttons">
           <button class="howto learn" type="button">How to play</button>
+          <button class="howto ranks-open" type="button" hidden>Leaderboard</button>
           <button class="howto mode" type="button" aria-pressed="false" hidden>Solo</button>
           <button class="howto sound" type="button" aria-pressed="true">Sound: On</button>
           <button class="howto music" type="button" aria-pressed="true">Music: Arcade</button>
@@ -145,7 +155,22 @@ export class Screens {
     this.menuButton.type = 'button';
     this.menuButton.setAttribute('aria-label', 'Menu');
     this.menuButton.innerHTML = '<span></span><span></span>';
-    parent.append(this.start, this.death, this.pause, this.menuButton);
+    this.ranks = document.createElement('div');
+    this.ranks.className = 'screen ranks-screen hidden';
+    this.ranks.innerHTML = `
+      <div class="panel">
+        <h2>Leaderboard</h2>
+        <div class="ranks-tabs">${LEADERBOARD_PERIODS.map((p) => `<button class="howto" type="button" data-period="${p}">${PERIOD_LABELS[p]}</button>`).join('')}</div>
+        <ol class="ranks-list"></ol>
+        <p class="ranks-note">Online matches only. The week starts on Monday (UTC).</p>
+        <button class="play ranks-close" type="button">Back</button>
+      </div>`;
+    for (const p of LEADERBOARD_PERIODS) this.tap(this.ranks, `[data-period="${p}"]`, () => void this.showRanks(p));
+    this.tap(this.ranks, '.ranks-close', () => {
+      this.ranks.classList.add('hidden');
+      this.start.classList.remove('hidden');
+    });
+    parent.append(this.start, this.death, this.pause, this.ranks, this.menuButton);
 
     const input = this.start.querySelector<HTMLInputElement>('.name');
     const form = this.start.querySelector<HTMLFormElement>('.play-form');
@@ -286,6 +311,41 @@ export class Screens {
   }
 
   /** The points total and the best score of one life (start screen). Hidden until the first points. */
+  /** Shows the Leaderboard button; `load` fetches one leaderboard (null: the server is not reachable). */
+  setLeaderboardHandler(load: (period: LeaderboardPeriod) => Promise<LeaderboardResponse | null>): void {
+    this.loadRanks = load;
+    const open = this.start.querySelector<HTMLElement>('.ranks-open');
+    if (!open) return;
+    open.hidden = false;
+    onTap(open, () => {
+      this.start.classList.add('hidden');
+      this.ranks.classList.remove('hidden');
+      void this.showRanks(this.ranksPeriod);
+    });
+  }
+
+  private async showRanks(period: LeaderboardPeriod): Promise<void> {
+    this.ranksPeriod = period;
+    for (const b of this.ranks.querySelectorAll<HTMLElement>('[data-period]')) b.setAttribute('aria-pressed', String(b.dataset.period === period));
+    const list = this.ranks.querySelector<HTMLElement>('.ranks-list');
+    if (!list || !this.loadRanks) return;
+    list.innerHTML = '<li class="ranks-empty">Loading…</li>';
+    const board = await this.loadRanks(period);
+    if (this.ranksPeriod !== period) return;
+    if (!board) {
+      list.innerHTML = '<li class="ranks-empty">The server is not reachable.</li>';
+      return;
+    }
+    const you = board.you;
+    let html = board.top
+      .map((r, i) => `<li${you && you.rank === i + 1 ? ' class="me"' : ''}><span class="rank">${i + 1}</span><span class="name">${escapeHtml(r.name)}</span><span class="pts">${formatPoints(r.points)}</span></li>`)
+      .join('');
+    if (you && you.rank > board.top.length) {
+      html += `<li class="me"><span class="rank">${you.rank}</span><span class="name">You</span><span class="pts">${formatPoints(you.points)}</span></li>`;
+    }
+    list.innerHTML = html || '<li class="ranks-empty">No points yet. Play online to be the first!</li>';
+  }
+
   setPoints(points: number, best: number): void {
     this.pointsEl.hidden = points <= 0;
     this.pointsEl.innerHTML = `<b>${formatPoints(points)}</b> points &middot; best life <b>${formatPoints(best)}</b>`;
@@ -334,6 +394,7 @@ export class Screens {
 
   hideAll(): void {
     this.start.classList.add('hidden');
+    this.ranks.classList.add('hidden');
     this.death.classList.add('hidden');
     this.pause.classList.add('hidden');
   }
@@ -347,14 +408,18 @@ export class Screens {
     if (info.levels) rows.push(scoreRow('Level', `L${info.maxLevel}`, ''));
     this.death.innerHTML = `
       <div class="panel">
-        <p class="absorbed">${info.cause === 'crashed' ? 'Crashed by' : 'Absorbed by'}</p>
-        <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>
+        ${
+          info.cause === 'time'
+            ? '<p class="absorbed">Time is up</p><h2>Match over</h2>'
+            : `<p class="absorbed">${info.cause === 'crashed' ? 'Crashed by' : 'Absorbed by'}</p>
+        <h2 style="color:${toCss(info.killerColor)}">${escapeHtml(info.killerName)}</h2>`
+        }
         <p class="life-score">
           <span class="score-value">+${formatPoints(result.score.total)}</span><span class="score-unit">points</span>
           ${result.newBest ? '<span class="new-best">New best</span>' : ''}
         </p>
         ${rows.length > 0 ? `<ul class="score-parts">${rows.join('')}</ul>` : ''}
-        <p class="score-total">Total <b>${formatPoints(result.points)}</b> points</p>
+        <p class="score-total">${info.cause === 'time' ? 'This match' : 'Match so far'} <b>${formatPoints(result.match)}</b> · Total <b>${formatPoints(result.points)}</b></p>
         <button class="play again" type="button">Play again</button>
         ${this.onMenu ? '<div class="start-buttons"><button class="howto menu" type="button">Menu</button></div>' : ''}
       </div>`;

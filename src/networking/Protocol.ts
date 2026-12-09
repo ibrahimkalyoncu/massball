@@ -20,7 +20,7 @@ import { ByteReader, type ByteWriter } from './Bytes';
  * the version when a field goes or changes its meaning, or when the
  * snapshot changes.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** WebSocket path of the one public room. */
 export const ROOM_PATH = '/room/main';
@@ -118,8 +118,8 @@ export interface PlayerInfo {
 export type ClientMessage =
   /** First message. `aspect`: view width / height, for the interest area. */
   | { t: 'hello'; v: number; aspect: number }
-  /** Spawn a player (also "play again" after a death). */
-  | { t: 'join'; name: string }
+  /** Spawn a player (also "play again" after a death). `key`: the player key for the leaderboards. */
+  | { t: 'join'; name: string; key?: string }
   /** `seq` increases with each input. Move direction (length <= 1) and Buttons flags. */
   | { t: 'input'; seq: number; mx: number; my: number; b: number }
   | { t: 'view'; aspect: number };
@@ -149,10 +149,10 @@ export type ServerTextMessage =
   | { t: 'events'; list: [number, GameEvent][] }
   | { t: 'died'; tick: number; killerId: number; info: DeathInfo }
   /**
-   * The points of the live players (id, points pairs) and the king (-1:
-   * none), every SCORES_EVERY s. A client from before the points skips it.
+   * The match points of the live players (id, points pairs), the king (-1:
+   * none), the match number and its end (world time, s), every SCORES_EVERY s.
    */
-  | { t: 'scores'; king: number; list: number[] };
+  | { t: 'scores'; king: number; list: number[]; match?: number; end?: number };
 
 /** Seconds between two 'scores' messages. */
 export const SCORES_EVERY = 0.5;

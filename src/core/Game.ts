@@ -8,6 +8,7 @@ import type { Player } from '../entities/Player';
 import { InputManager } from '../input/InputManager';
 import { clearCommand, createCommand } from '../input/PlayerCommand';
 import { savedSteering, saveSteering, type Steering } from '../input/Steering';
+import { fetchLeaderboard } from '../networking/Leaderboard';
 import { LocalTransport } from '../networking/LocalTransport';
 import { ConnectionError, fetchOnlineCount, OnlineSession } from '../networking/OnlineSession';
 import { deathInfo, deathStats } from '../networking/Protocol';
@@ -15,6 +16,7 @@ import { serverAddress } from '../networking/ServerAddress';
 import { Renderer, type ViewTarget } from '../rendering/Renderer';
 import { getCompressionLevel } from '../physics/MassModel';
 import { refreshPlayerDerived } from '../systems/CompressionSystem';
+import { matchOver, nextMatch, startMatch } from '../systems/MatchSystem';
 import { populateArena } from '../systems/SpawnSystem';
 import { TutorialScript, tutorialConfig } from '../tutorial/TutorialScript';
 import { formatMass } from '../ui/format';
@@ -79,6 +81,24 @@ function loadCount(key: string): number {
     return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
   } catch {
     return 0;
+  }
+}
+
+const PLAYER_KEY = 'massball.playerKey';
+
+/**
+ * The key of this device for the leaderboards: random, made once and kept.
+ * The server keeps the points of each key (no account, no personal data).
+ */
+function playerKey(): string {
+  try {
+    const saved = localStorage.getItem(PLAYER_KEY);
+    if (saved && /^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
+    const key = crypto.randomUUID();
+    localStorage.setItem(PLAYER_KEY, key);
+    return key;
+  } catch {
+    return '';
   }
 }
 
@@ -149,6 +169,10 @@ export class Game {
   private pendingDeath: { victim: Player; killer: Player; cause: KillCause } | null = null;
   private points = loadCount(POINTS_KEY);
   private bestScore = loadCount(BEST_SCORE_KEY);
+  /** The points of the earlier lives in match `matchId` of the world the player plays in (systems/MatchSystem). */
+  private matchPoints = 0;
+  private matchId = -1;
+  private readonly playerKey = playerKey();
   private deathTimer = 0;
   private readonly view: ViewTarget = { x: 0, y: 0, halfHeight: 300 };
   private snapCamera = true;
@@ -174,6 +198,7 @@ export class Game {
     root.classList.toggle('touch', this.touch);
 
     this.arena = new World(this.cfg);
+    startMatch(this.arena);
     this.world = this.arena;
     this.bots = new BotManager(this.arena);
     this.arenaTransport = new LocalTransport(this.arena);
@@ -229,6 +254,8 @@ export class Game {
     this.screens.setPlayHandler((name) => this.play(name));
     this.screens.setTutorialHandler(() => this.startTutorial());
     if (this.server) this.screens.setModeHandler(() => this.setOnlineMode(!this.onlineMode));
+    const server = this.server;
+    if (server) this.screens.setLeaderboardHandler((period) => fetchLeaderboard(server, period, this.playerKey));
     this.screens.setOnline(this.onlineMode);
     this.screens.setMenuHandler(() => this.toMenu());
     this.screens.setPauseHandlers(
@@ -439,6 +466,7 @@ export class Game {
     if (old) this.world.removePlayer(old);
     this.input.reset();
     const p = this.transport.join(name);
+    p.banked = this.joinMatch(this.arena);
     this.localId = p.id;
     this.deathInfo = null;
     this.deathScore = null;
@@ -491,7 +519,8 @@ export class Game {
     const session = this.online;
     if (!session) return;
     this.input.reset();
-    session.join(name);
+    this.joinMatch(this.world);
+    session.join(name, this.playerKey);
     this.localId = -1;
     this.spectateId = -1;
     this.deathInfo = null;
@@ -581,6 +610,23 @@ export class Game {
     this.pendingDeath = { victim, killer, cause };
   }
 
+  /** A new life in the match of `world`: returns the points of the earlier lives in it (0 in a new match). */
+  private joinMatch(world: World): number {
+    if (this.matchId !== world.matchId) {
+      this.matchId = world.matchId;
+      this.matchPoints = 0;
+    }
+    return this.matchPoints;
+  }
+
+  /** Solo: the time of the match is up. The local life ends (scored as a death), and the next match starts. */
+  private checkMatch(): void {
+    if (this.online || this.tutorial || !matchOver(this.arena)) return;
+    const p = this.arena.getPlayer(this.localId);
+    if (p) this.died(deathInfo(this.arena, p, p, 'time'), -1);
+    nextMatch(this.arena);
+  }
+
   private finishDeath(): void {
     const d = this.pendingDeath;
     if (!d) return;
@@ -607,8 +653,9 @@ export class Game {
       saveCount(BEST_SCORE_KEY, this.bestScore);
     }
     this.screens.setPoints(this.points, this.bestScore);
+    this.matchPoints += score.total;
     this.deathInfo = info;
-    this.deathScore = { score, points: this.points, newBest };
+    this.deathScore = { score, points: this.points, newBest, match: this.matchPoints };
     this.deathTimer = 1.1;
     this.spectateId = killerId;
     this.localId = -1;
@@ -642,6 +689,7 @@ export class Game {
     this.tickSimMs = 0;
     this.transport.step();
     this.finishDeath();
+    this.checkMatch();
     this.simMs += (this.tickSimMs - this.simMs) * 0.1;
   }
 

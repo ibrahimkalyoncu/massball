@@ -118,8 +118,8 @@ export class OnlineSession {
     });
   }
 
-  join(name: string): void {
-    this.send({ t: 'join', name });
+  join(name: string, key: string): void {
+    this.send({ t: 'join', name, key });
   }
 
   sendView(aspect: number): void {
@@ -181,7 +181,7 @@ export class OnlineSession {
         this.remote.addDeath(msg.tick, msg.killerId, msg.info);
         break;
       case 'scores':
-        this.remote.setScores(msg.king, msg.list);
+        this.remote.setScores(msg.king, msg.list, msg.match, msg.end);
         break;
       default:
         break;

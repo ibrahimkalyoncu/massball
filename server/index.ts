@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createConfig } from '../src/core/GameConfig';
+import { isPeriod, LEADERBOARD_PATH, LEADERBOARD_SIZE, periodKeys, type LeaderboardPeriod, type LeaderboardResponse } from '../src/networking/Leaderboard';
 import { ROOM_PATH, STATUS_PATH } from '../src/networking/Protocol';
 import { Room, type RoomClient } from '../src/networking/Room';
 
@@ -21,6 +22,48 @@ export class GameRoom extends DurableObject<Env> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private acc = 0;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Leaderboards: the points of each player key per period (networking/Leaderboard).
+    ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS points (period TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, points INTEGER NOT NULL, PRIMARY KEY (period, key))',
+    );
+    ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS points_rank ON points (period, points DESC)');
+  }
+
+  /** Adds the points of one life to the week, month, year and all-time rows of `key`. */
+  private addPoints(key: string, name: string, points: number): void {
+    const sql = this.ctx.storage.sql;
+    for (const period of Object.values(periodKeys(new Date()))) {
+      sql.exec(
+        'INSERT INTO points (period, key, name, points) VALUES (?, ?, ?, ?) ON CONFLICT (period, key) DO UPDATE SET points = points + excluded.points, name = excluded.name',
+        period,
+        key,
+        name,
+        Math.round(points),
+      );
+    }
+  }
+
+  /** The top of a leaderboard, and the rank and points of `key`. */
+  async leaderboard(period: LeaderboardPeriod, key: string): Promise<LeaderboardResponse> {
+    const sql = this.ctx.storage.sql;
+    const id = periodKeys(new Date())[period];
+    const top = sql
+      .exec<{ name: string; points: number }>('SELECT name, points FROM points WHERE period = ? ORDER BY points DESC LIMIT ?', id, LEADERBOARD_SIZE)
+      .toArray()
+      .map((r) => ({ name: r.name, points: r.points }));
+    let you: LeaderboardResponse['you'] = null;
+    if (key) {
+      const own = sql.exec<{ points: number }>('SELECT points FROM points WHERE period = ? AND key = ?', id, key).toArray()[0];
+      if (own) {
+        const above = sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM points WHERE period = ? AND points > ?', id, own.points).one().n;
+        you = { rank: above + 1, points: own.points };
+      }
+    }
+    return { period, top, you };
+  }
 
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -76,7 +119,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!this.room) {
       const cfg = createConfig();
       cfg.world.seed = (Date.now() & 0x7fffffff) >>> 0;
-      this.room = new Room(cfg);
+      this.room = new Room(cfg, { onPoints: (key, name, points) => this.addPoints(key, name, points) });
     }
     return this.room;
   }
@@ -113,6 +156,13 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === ROOM_PATH) return env.ROOMS.getByName('main').fetch(request);
+    if (url.pathname === LEADERBOARD_PATH) {
+      if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
+      const period = url.searchParams.get('period');
+      const key = url.searchParams.get('key') ?? '';
+      const board = await env.ROOMS.getByName('main').leaderboard(isPeriod(period) ? period : 'week', /^[A-Za-z0-9-]{8,64}$/.test(key) ? key : '');
+      return Response.json(board, { headers: CORS });
+    }
     if (url.pathname === STATUS_PATH) {
       if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
       const status = await env.ROOMS.getByName('main').status();

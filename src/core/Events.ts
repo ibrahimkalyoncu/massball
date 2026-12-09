@@ -1,7 +1,8 @@
 import type { Kind } from '../entities/Entity';
 
 /** How a player died: absorbed by a heavier player, or crashed by a blazing one (fire mode). */
-export type KillCause = 'absorbed' | 'crashed';
+/** 'time': the match ended (no killer; the death info names the player itself). */
+export type KillCause = 'absorbed' | 'crashed' | 'time';
 
 /**
  * Things that happened in a simulation tick. The renderer and the HUD read
