@@ -340,7 +340,7 @@ The Android project is ready (landscape, full screen, icons, launch images) but 
 
 ## Multiplayer
 
-The start screen has an **Online / Solo** switch (saved; online is the default when a server is set). Online, everybody plays in one arena on the server, with bots: 16 bots minus one per human, at least 8 (an extra bot leaves at its next death, not in front of the players). If the server does not answer, Play starts solo and says so. Online, the room decides the compression levels (its server config). "Menu" on the death screen leaves the room.
+The start screen has an **Online / Solo** switch (saved; online is the default when a server is set). Online, everybody plays in one arena on the server, with bots: 16 bots minus one per human, so from 16 humans on there are no bots. When a human joins, one bot leaves at once: a dead bot that waits for its respawn, else the live bot at the bottom of the ranking (the fewest points; on equal points the lighter one). A human on the death screen still counts, so a death and a new game do not add or remove bots. When a human leaves, a new bot comes (`RoomOptions.minBots`, default 0, sets a lower limit). If the server does not answer, Play starts solo and says so. Online, the room decides the compression levels (its server config). "Menu" on the death screen leaves the room.
 
 How it works:
 

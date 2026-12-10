@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BotManager } from '../src/ai/BotController';
+import { BotManager, type BotBrain } from '../src/ai/BotController';
 import { createConfig, type GameConfig } from '../src/core/GameConfig';
 import { lifeStats, scoreLife } from '../src/core/Score';
 import { World } from '../src/core/World';
 import { Kind } from '../src/entities/Entity';
+import type { Player } from '../src/entities/Player';
 import { ByteReader, ByteWriter } from '../src/networking/Bytes';
 import {
   CloseCode,
@@ -305,22 +306,185 @@ describe('room', () => {
   });
 });
 
+/** The body of a live bot. */
+function botPlayer(world: World, brain: BotBrain): Player {
+  const p = world.getPlayer(brain.playerId);
+  if (!p) throw new Error('no bot player');
+  return p;
+}
+
+/** A death as the arena makes it: the kill listeners run, then the body leaves. */
+function killPlayer(world: World, victim: Player, killer: Player): void {
+  world.onPlayerKilled(victim, killer, 'absorbed');
+  world.removePlayer(victim);
+}
+
+function join(room: Room, name: string): { conn: FakeConnection; client: RoomClient } {
+  const c = connect(room);
+  room.message(c.client, encodeText({ t: 'join', name }));
+  return c;
+}
+
+/** True when `brains` holds the same bots in the same order. */
+function sameBots(brains: readonly BotBrain[], expected: readonly BotBrain[]): boolean {
+  return brains.length === expected.length && brains.every((b, i) => b === expected[i]);
+}
+
 describe('bots', () => {
-  it('retires extra bots at their death instead of a respawn', () => {
+  it('removes extra bots at once: the dead ones first, then the fewest points, then the lighter one', () => {
     const world = new World(smallConfig());
     const bots = new BotManager(world);
     bots.spawnBots(5);
+    const [a, b, c, d, dead] = bots.brains;
+    botPlayer(world, a).banked = 500;
+    const pb = botPlayer(world, b);
+    const pc = botPlayer(world, c);
+    pb.banked = 100;
+    pc.banked = 100;
+    // Equal points: the lighter bot leaves first.
+    pb.mass = 300;
+    botPlayer(world, d).banked = 900;
+    // A dead bot that waits for its respawn leaves first, even with the most points.
+    const deadPlayer = botPlayer(world, dead);
+    deadPlayer.banked = 5000;
+    killPlayer(world, deadPlayer, botPlayer(world, d));
+    expect(dead.playerId).toBe(-1);
+
+    bots.setTarget(4);
+    expect(sameBots(bots.brains, [a, b, c, d])).toBe(true);
     bots.setTarget(3);
-    expect(bots.brains).toHaveLength(5);
-    for (const brain of bots.brains.slice(0, 2)) {
-      const p = world.getPlayer(brain.playerId);
-      if (p) world.removePlayer(p);
-    }
-    bots.update(world.dt);
-    bots.update(world.dt);
-    expect(bots.brains).toHaveLength(3);
+    expect(sameBots(bots.brains, [a, b, d])).toBe(true);
+    expect(world.getPlayer(pc.id)).toBeUndefined();
+    expect(c.playerId).toBe(-1);
+    bots.setTarget(2);
+    expect(sameBots(bots.brains, [a, d])).toBe(true);
+    expect(world.players.filter((p) => p.isBot)).toHaveLength(2);
+
+    // Up again: new bots spawn at once, with free names.
     bots.setTarget(4);
     expect(bots.brains).toHaveLength(4);
-    expect(new Set(bots.brains.map((b) => b.name)).size).toBe(4);
+    expect(new Set(bots.brains.map((x) => x.name)).size).toBe(4);
+    for (const x of bots.brains) expect(world.getPlayer(x.playerId)?.alive).toBe(true);
+  });
+
+  it('keeps all bots without a target (solo play): a dead bot respawns', () => {
+    const world = new World(smallConfig());
+    const bots = new BotManager(world);
+    bots.spawnBots(3);
+    const brains = [...bots.brains];
+    killPlayer(world, botPlayer(world, brains[0]), botPlayer(world, brains[1]));
+    const ticks = Math.ceil(world.config.bots.respawnDelayMax / world.dt) + 2;
+    for (let i = 0; i < ticks; i++) {
+      bots.update(world.dt);
+      world.step();
+    }
+    expect(sameBots(bots.brains, brains)).toBe(true);
+    expect(brains[0].playerId).toBeGreaterThan(0);
+  });
+
+  it('removes the bot at the bottom of the ranking at once when a human joins', () => {
+    const room = new Room(smallConfig());
+    const world = room.world;
+    const brains = [...room.bots.brains];
+    expect(brains).toHaveLength(6);
+    brains.forEach((b, i) => (botPlayer(world, b).banked = 1000 + i * 100));
+    const bottom = botPlayer(world, brains[3]);
+    bottom.banked = 0;
+
+    join(room, 'A');
+    expect(sameBots(room.bots.brains, [brains[0], brains[1], brains[2], brains[4], brains[5]])).toBe(true);
+    expect(world.getPlayer(bottom.id)).toBeUndefined();
+    expect(world.players.filter((p) => p.isBot)).toHaveLength(5);
+
+    join(room, 'B');
+    expect(sameBots(room.bots.brains, [brains[1], brains[2], brains[4], brains[5]])).toBe(true);
+    room.tick();
+    expect(world.players.filter((p) => p.isBot)).toHaveLength(4);
+  });
+
+  it('removes a dead bot before a live one when a human joins', () => {
+    const room = new Room(smallConfig());
+    const world = room.world;
+    const brains = [...room.bots.brains];
+    const dead = brains[2];
+    const victim = botPlayer(world, dead);
+    victim.banked = 5000;
+    killPlayer(world, victim, botPlayer(world, brains[0]));
+    const live = brains.filter((b) => b !== dead);
+    const bodies = live.map((b) => botPlayer(world, b));
+
+    join(room, 'A');
+    expect(sameBots(room.bots.brains, live)).toBe(true);
+    for (const p of bodies) expect(p.alive).toBe(true);
+    // The dead bot does not come back.
+    const ticks = Math.ceil(world.config.bots.respawnDelayMax / world.dt) + 2;
+    for (let i = 0; i < ticks; i++) room.tick();
+    expect(room.bots.brains).toHaveLength(5);
+    expect(room.bots.brains).not.toContain(dead);
+  });
+
+  it('keeps the bots when a human dies and plays again', () => {
+    const room = new Room(smallConfig());
+    const world = room.world;
+    const { client } = join(room, 'A');
+    const brains = [...room.bots.brains];
+    expect(brains).toHaveLength(5);
+    const me = world.getPlayer(client.playerId);
+    if (!me) throw new Error('no player');
+
+    killPlayer(world, me, botPlayer(world, brains[0]));
+    expect(client.playerId).toBe(-1);
+    expect(room.humanCount).toBe(1);
+    expect(sameBots(room.bots.brains, brains)).toBe(true);
+    for (let i = 0; i < 10; i++) room.tick();
+    expect(sameBots(room.bots.brains, brains)).toBe(true);
+
+    room.message(client, encodeText({ t: 'join', name: 'A' }));
+    expect(world.getPlayer(client.playerId)?.alive).toBe(true);
+    expect(sameBots(room.bots.brains, brains)).toBe(true);
+  });
+
+  it('brings a bot back when a human leaves', () => {
+    const room = new Room(smallConfig());
+    const world = room.world;
+    const a = join(room, 'A');
+    const b = join(room, 'B');
+    const before = [...room.bots.brains];
+    expect(before).toHaveLength(4);
+
+    room.disconnect(a.client);
+    expect(room.bots.brains).toHaveLength(5);
+    const fresh = room.bots.brains.filter((x) => !before.includes(x));
+    expect(fresh).toHaveLength(1);
+    expect(world.getPlayer(fresh[0].playerId)?.alive).toBe(true);
+
+    // A human that leaves from the death screen brings a bot back too.
+    const me = world.getPlayer(b.client.playerId);
+    if (!me) throw new Error('no player');
+    killPlayer(world, me, botPlayer(world, before[0]));
+    room.tick();
+    expect(room.bots.brains).toHaveLength(5);
+    room.disconnect(b.client);
+    expect(room.bots.brains).toHaveLength(6);
+
+    // A client that did not join changes nothing.
+    const c = connect(room);
+    room.disconnect(c.client);
+    expect(room.bots.brains).toHaveLength(6);
+    expect(room.humanCount).toBe(0);
+  });
+
+  it('has no bots when cfg.bots.count humans or more play, unless minBots keeps some', () => {
+    const cfg = smallConfig();
+    const room = new Room(cfg);
+    for (let i = 0; i <= cfg.bots.count; i++) join(room, `H${i}`);
+    expect(room.bots.brains).toHaveLength(0);
+    expect(room.world.players.filter((p) => p.isBot)).toHaveLength(0);
+    for (let i = 0; i < 4; i++) room.tick();
+    expect(room.world.players.filter((p) => !p.isBot)).toHaveLength(cfg.bots.count + 1);
+
+    const kept = new Room(smallConfig(), { minBots: 2 });
+    for (let i = 0; i < cfg.bots.count; i++) join(kept, `H${i}`);
+    expect(kept.bots.brains).toHaveLength(2);
   });
 });

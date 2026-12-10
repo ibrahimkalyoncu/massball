@@ -41,7 +41,11 @@ export interface RoomOptions {
   /** One snapshot every this many ticks (2 at 30 Hz = 15 snapshots per second). */
   snapshotEvery: number;
   maxClients: number;
-  /** Bots never go below this number, however many humans play. */
+  /**
+   * Bots never go below this number, however many humans play. The bot
+   * target is max(minBots, cfg.bots.count - humans): with 0, the arena has
+   * no bots when cfg.bots.count or more humans play.
+   */
   minBots: number;
   /** Seconds without input after which a player stops (a hidden tab, a lost connection). */
   inputTimeout: number;
@@ -56,7 +60,7 @@ export interface RoomOptions {
 const DEFAULT_OPTIONS: RoomOptions = {
   snapshotEvery: 2,
   maxClients: 40,
-  minBots: 8,
+  minBots: 0,
   inputTimeout: 0.6,
   onPoints: null,
 };
@@ -75,6 +79,11 @@ interface Known {
 
 export class RoomClient {
   ready = false;
+  /**
+   * True from the first join: the client plays or looks at its death screen.
+   * It counts as a human for the bot target until it disconnects.
+   */
+  joined = false;
   playerId = -1;
   spectateId = -1;
   aspect = 1.8;
@@ -138,7 +147,7 @@ export class Room {
     this.bots = new BotManager(this.world);
     startMatch(this.world);
     populateArena(this.world);
-    this.bots.setTarget(cfg.bots.count);
+    this.updateBotTarget();
     this.world.killListeners.push((victim, killer, cause) => this.onKill(victim, killer, cause));
   }
 
@@ -146,10 +155,13 @@ export class Room {
     return this.clients.size;
   }
 
-  /** Humans with a player in the arena. */
+  /**
+   * Humans in the arena: the connected clients that joined, alive or on the
+   * death screen. A death does not change it, so it does not bring a bot.
+   */
   get humanCount(): number {
     let n = 0;
-    for (const c of this.clients) if (c.playerId >= 0) n++;
+    for (const c of this.clients) if (c.joined) n++;
     return n;
   }
 
@@ -251,7 +263,11 @@ export class Room {
     client.lastInput = this.world.time;
     p.command.moveX = 0;
     p.command.moveY = 0;
-    this.updateBotTarget();
+    if (!client.joined) {
+      // A new human: one bot leaves now (a dead one first, else the bottom of the ranking).
+      client.joined = true;
+      this.updateBotTarget();
+    }
   }
 
   private input(client: RoomClient, msg: Extract<ClientMessage, { t: 'input' }>): void {
@@ -277,6 +293,10 @@ export class Room {
     if (b & Buttons.Repulse) p.command.repulse = true;
   }
 
+  /**
+   * One bot less for each human (BotManager.setTarget: new bots spawn and
+   * extra bots leave at once). Only a join and a disconnect change it.
+   */
   private updateBotTarget(): void {
     const cfg = this.world.config;
     this.bots.setTarget(Math.max(this.options.minBots, cfg.bots.count - this.humanCount));
@@ -290,7 +310,6 @@ export class Room {
       c.spectateId = killer.id;
       this.died.push({ client: c, victim, killer, cause });
     }
-    this.updateBotTarget();
   }
 
   /** One simulation tick; every `snapshotEvery` ticks the clients get a snapshot. */
@@ -361,7 +380,6 @@ export class Room {
       c.spectateId = -1;
     }
     nextMatch(world);
-    this.updateBotTarget();
     this.sendScores();
   }
 

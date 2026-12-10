@@ -628,15 +628,47 @@ export class BotManager {
   }
 
   /**
-   * Wanted number of bots (the server lowers it when humans join). Extra bots
-   * leave only when they die: they do not vanish in front of the players.
+   * Wanted number of bots, from the last setTarget() (-1: none). The server
+   * lowers it when humans join and raises it when they leave. The solo game
+   * does not set it: its bots come from spawnBots() and stay.
    */
   target = -1;
 
-  /** Sets the wanted number of bots: new ones spawn now, extra ones retire at their next death. */
+  /**
+   * Sets the wanted number of bots and applies it now. New bots spawn. Extra
+   * bots leave the arena: first the dead bots that wait for a respawn, then
+   * the live bots at the bottom of the ranking.
+   */
   setTarget(count: number): void {
     this.target = Math.max(0, Math.round(count));
     if (this.brains.length < this.target) this.spawnBots(this.target - this.brains.length);
+    else if (this.brains.length > this.target) this.removeBots(this.brains.length - this.target);
+  }
+
+  /**
+   * Removes `count` bots: the dead ones first, then the live ones with the
+   * fewest match points (the same points as the leaderboard: the earlier
+   * lives plus this life so far). On equal points, the lighter bot goes.
+   * A live bot's body leaves at once (World.removePlayer); during a step it
+   * is marked dead and leaves at the flush at the end of the step.
+   */
+  private removeBots(count: number): void {
+    const world = this.world;
+    const scoreCfg = world.config.score;
+    const ranked = this.brains.map((brain) => {
+      const p = brain.playerId >= 0 ? world.getPlayer(brain.playerId) : undefined;
+      if (p && p.alive) return { brain, p, live: 1, points: p.banked + liveScore(p, world.time, scoreCfg), mass: p.mass };
+      const points = brain.matchId === world.matchId ? brain.matchPoints : 0;
+      return { brain, p: undefined, live: 0, points, mass: 0 };
+    });
+    ranked.sort((a, b) => a.live - b.live || a.points - b.points || a.mass - b.mass);
+    const leaving = new Set<BotBrain>();
+    for (const r of ranked.slice(0, count)) {
+      if (r.p) world.removePlayer(r.p);
+      r.brain.playerId = -1;
+      leaving.add(r.brain);
+    }
+    for (let i = this.brains.length - 1; i >= 0; i--) if (leaving.has(this.brains[i])) this.brains.splice(i, 1);
   }
 
   spawnBots(count: number): void {
@@ -676,12 +708,6 @@ export class BotManager {
   /** Call once per simulation tick, before world.step(). */
   update(dt: number): void {
     const world = this.world;
-    if (this.target >= 0 && this.brains.length > this.target) {
-      // Dead extra bots retire instead of a respawn.
-      for (let i = this.brains.length - 1; i >= 0 && this.brains.length > this.target; i--) {
-        if (this.brains[i].playerId < 0) this.brains.splice(i, 1);
-      }
-    }
     for (const brain of this.brains) {
       if (brain.playerId < 0) {
         brain.respawnIn -= dt;
