@@ -126,6 +126,8 @@ export class Game {
   private readonly arenaTransport: LocalTransport;
   private readonly bots: BotManager;
   private tutorial: TutorialScript | null = null;
+  /** The scene count of the tutorial at the last frame: a new scene clears the effects of the scene before. */
+  private tutorialScene = 0;
   /** How many times the fire rule was shown in a toast. */
   private fireHints = 0;
   private readonly tutorialOverlay: TutorialOverlay;
@@ -392,6 +394,7 @@ export class Game {
     const script = new TutorialScript(tutorialConfig(this.cfg));
     script.world.profiler = this.profile;
     this.tutorial = script;
+    this.tutorialScene = script.scenes;
     this.switchWorld(script.world);
     this.localId = script.localId;
     this.screens.hideAll();
@@ -732,6 +735,11 @@ export class Game {
         this.localId = tutorial.localId;
         this.snapCamera = true;
       }
+      // A new scene: the fireballs, trails and effects of the scene before go too.
+      if (this.tutorialScene !== tutorial.scenes) {
+        this.tutorialScene = tutorial.scenes;
+        this.renderer.clearWorldState();
+      }
     }
     this.handleUiEvents(events);
     this.renderer.handleEvents(events, world);
@@ -739,7 +747,8 @@ export class Game {
     const effAlpha = this.simPaused ? 1 : alpha;
     const local = world.getPlayer(this.localId) ?? null;
     this.playFeedback(events, local, frameDt);
-    this.updateView(local, effAlpha);
+    // A caught slime in the tutorial comes back at the next tick: meanwhile the camera stays.
+    if (local || !tutorial) this.updateView(local, effAlpha);
 
     const t0 = performance.now();
     this.renderer.render(world, effAlpha, frameDt, this.localId, this.view);

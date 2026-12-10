@@ -3,7 +3,7 @@ import type { GameConfig } from '../core/GameConfig';
 import { Random } from '../core/Random';
 import { World } from '../core/World';
 import { Kind } from '../entities/Entity';
-import { isNeutral, type Neutral } from '../entities/Particle';
+import { isNeutral } from '../entities/Particle';
 import type { Player } from '../entities/Player';
 import { gravityRange, neutralRadius } from '../physics/MassModel';
 import { refreshPlayerDerived } from '../systems/CompressionSystem';
@@ -15,8 +15,8 @@ export type TutorialStep = (typeof TUTORIAL_STEPS)[number];
 
 /**
  * The lessons that the game shows first: it plays the lesson with the
- * player's own slime (a demo), then puts everything back and the player does
- * the same. The move lesson teaches the controls, so it has no demo.
+ * player's own slime (a demo), then starts the same scene again and the
+ * player does the same. The move lesson teaches the controls, so it has no demo.
  */
 export const DEMO_STEPS: ReadonlySet<TutorialStep> = new Set(['eat', 'absorb', 'boost', 'escape', 'fire', 'trap', 'push', 'compress']);
 
@@ -28,14 +28,54 @@ export const DEMO_STEPS: ReadonlySet<TutorialStep> = new Set(['eat', 'absorb', '
 const BOOST_STEPS: ReadonlySet<TutorialStep> = new Set(['boost', 'escape', 'fire', 'trap']);
 
 /**
- * Practice mass floor: a lesson with boost starts with at least this mass,
- * and a slime with no mass left to boost in such a lesson gets it again (the
- * slime eats food that comes to it). From 250 the slime can boost for about
- * 5.7 s; the longest demo (trap) uses about 2.5 s. After the eat and absorb
- * lessons a player has about 330, so only a player who burned the mass gets
- * food. Below `movement.fullSpeedMass` (400): the slime is not slower.
+ * Practice mass: a lesson with boost starts with at least this mass, and a
+ * slime with no mass left to boost in such a lesson gets it again (the slime
+ * eats food that comes to it). From 250 the slime can boost for about 5.7 s;
+ * the longest demo (trap) uses about 2.5 s. After the eat and absorb lessons
+ * a player has about 330, so only a player who burned the mass gets food.
+ * Below `movement.fullSpeedMass` (400): the slime is not slower.
  */
 export const PRACTICE_MASS = 250;
+/**
+ * The absorb lesson: the slime is this many times as heavy as it must be to
+ * absorb Snack, so Snack can eat some food on its way and stay food.
+ */
+const ABSORB_MARGIN = 1.15;
+/**
+ * The most mass at the start of the fire and trap lessons. Giant has at most
+ * 1,550 mass: from about 1,190 it cannot absorb the slime (its ring is not
+ * red), and from about 2,000 the slime crashes it instead of burning it. In
+ * the trap lesson the demo fails from about 1,200: the pull of the slime
+ * moves Snack too much. A heavier slime starts these lessons with this mass.
+ */
+export const FIRE_MAX_MASS = 1000;
+
+/**
+ * The mass that a lesson needs at its start. A lighter slime eats the
+ * missing mass when the lesson starts (the eat effect shows it). The move,
+ * eat, push and compress lessons work from the minimum mass (the compress
+ * demo gets to 400 in about 2.7 s from 100).
+ */
+export function lessonMinMass(step: TutorialStep, cfg: GameConfig): number {
+  switch (step) {
+    case 'absorb':
+      // Snack has the minimum mass.
+      return Math.ceil(cfg.mass.min * cfg.absorption.ratio * ABSORB_MARGIN);
+    case 'boost':
+    case 'escape':
+    case 'fire':
+    case 'trap':
+      return Math.max(cfg.mass.min, PRACTICE_MASS);
+    default:
+      return cfg.mass.min;
+  }
+}
+
+/** The most mass at the start of a lesson (Infinity: no limit). A heavier slime starts the lesson with this mass. */
+export function lessonMaxMass(step: TutorialStep): number {
+  return step === 'fire' || step === 'trap' ? FIRE_MAX_MASS : Infinity;
+}
+
 /** The most pieces of food that come to the slime when it gets mass. */
 const FEED_PIECES = 16;
 /** Angle between two food pieces of the feed spiral (golden angle). */
@@ -64,6 +104,11 @@ const FOOD = 1;
 const ROCK = 2;
 const BIG_ROCK = 3;
 
+/**
+ * Radius around the start point that each new scene clears of food: the
+ * lessons take place in it (Giant of the fire lesson is about 900 away).
+ */
+export const SCENE_CLEAR = 1000;
 /** Seconds of the "well done" pause between steps. */
 const SUCCESS_TIME = 1.5;
 /** The trap lesson tells more after the blast: a longer pause. */
@@ -76,13 +121,15 @@ const EAT_GOAL = 50;
 const DEMO_DELAY = 1.2;
 /** Seconds that the result of a demo stays before the player's turn. */
 const DEMO_END_TIME = 1.4;
-/** A demo that does not get to its goal in this time ends anyway. */
+/** A demo that does not get to its goal in this time went wrong. */
 const DEMO_MAX_TIME = 14;
+/** A demo that went wrong plays again from a new scene this many times at most; then the player's turn starts. */
+const DEMO_RETRIES = 1;
 /** Boost lesson: seconds of boost, enough to burn a clear part of the mass. */
 const BOOST_GOAL = 2;
 /** Boost lesson: radius of the circle that the demo flies (it stays in view). */
 const BOOST_CIRCLE = 320;
-/** Each lesson starts its random numbers from this seed plus its index: the demo and the player's turn get the same layout. */
+/** Each lesson starts its random numbers from this seed plus its index: each scene of a lesson gets the same layout. */
 const LESSON_SEED = 99;
 /** Big waits this long before it chases, so the player can read the card. */
 const BIG_WAIT = 2;
@@ -93,6 +140,8 @@ const TRAP_DISTANCE = 520;
 const TRAP_LOOP = 150;
 /** Snack stays near its place in the trap lesson: its speed back to it. */
 const TRAP_HOLD = 0.35;
+/** Trap demo: during the countdown the slime waits this far from Snack, so it does not touch Snack and the blast stays in view. */
+const TRAP_WATCH = TRAP_LOOP + 170;
 
 /**
  * A calm practice arena: a little food, no bots and no rocks. The lessons
@@ -123,12 +172,16 @@ export function tutorialConfig(base: GameConfig): GameConfig {
  * The playable tutorial: nine short lessons in a practice arena, each with a
  * task that the player does with the real controls. Most lessons start with
  * a demo: the game plays the task with the player's slime, then the player
- * does it. It owns its own world, drives the tutorial slimes (Snack, Big and
- * Giant) and checks the tasks. It has no DOM code; the overlay reads `step`,
- * `phase`, `demo` and `target`.
+ * does it. Each lesson, each demo and each player's turn starts from a fresh
+ * scene: the player's slime at rest at the start point, and only the objects
+ * of the lesson around it. It owns its own world, drives the tutorial slimes
+ * (Snack, Big and Giant) and checks the tasks. It has no DOM code; the
+ * overlay reads `step`, `phase`, `demo`, `target` and `scenes`.
  */
 export class TutorialScript {
   readonly world: World;
+  /** Where the player's slime starts each scene: the middle of the world, with room on all sides. */
+  readonly start: { x: number; y: number };
   localId = -1;
   stepIndex = 0;
   phase: TutorialPhase = 'task';
@@ -137,23 +190,30 @@ export class TutorialScript {
   readonly notices: string[] = [];
   /** True while the game plays the lesson with the player's slime: the player watches. */
   demo = false;
-  /** Counts the ends of the demos: the overlay flashes the screen when the player's turn starts. */
-  rewinds = 0;
+  /**
+   * Counts the scenes. When it changes, the overlay flashes the screen and
+   * the game clears the effects of the scene before.
+   */
+  scenes = 0;
   /**
    * Demos that went wrong: no goal in time, the slime was caught, or it hit
    * Snack in the trap lesson. The tests check that it stays 0.
    */
   demoTimeouts = 0;
-  /** The player's mass at the start of the lesson (the overlay shows the change). */
+  /** The player's mass at the start of the lesson (the overlay shows the change). Each scene of the lesson starts with it. */
   startMass = 0;
 
   private rng = new Random(LESSON_SEED);
   private timer = 0;
   private demoTime = 0;
-  /** The player's slime when the demo started (and the world time): the player's turn starts from there. */
-  private demoStart = { x: 0, y: 0, mass: 0, level: 0, skin: 0, color: 0, time: 0 };
-  /** The slime was caught in a demo: the next update ends the demo. */
-  private demoCaught = false;
+  /** Demos of this lesson that played again after they went wrong. */
+  private demoRetries = 0;
+  /** The compression level at the start of the lesson: each scene of the lesson keeps it. */
+  private startLevel = 0;
+  /** The look of the player's slime: each new slime gets the same, so the player knows it is still them. */
+  private look: { skin: number; color: number } | null = null;
+  /** The player's slime died, or the trap demo hit Snack: the next update starts the scene again. */
+  private failed = false;
   /** Boost lesson: seconds of boost so far. */
   private boostTime = 0;
   private snackId = -1;
@@ -165,21 +225,18 @@ export class TutorialScript {
   /** A Big that gave up: it moves away and is removed when it is far. */
   private leavingId = -1;
   private bigWait = 0;
-  private pushRocks: Neutral[] = [];
   private wanderAngle = 0;
   private outside = 0;
 
   constructor(cfg: GameConfig) {
     this.world = new World(cfg);
     const { width, height } = cfg.world;
-    const cx = width / 2;
-    const cy = height / 2;
-    // Food everywhere except at the start, so the first lesson is clear.
+    this.start = { x: width / 2, y: height / 2 };
+    // Food everywhere except around the start, where the lessons take place.
     const types = cfg.neutrals.types;
-    for (let i = 0; i < (types[FOOD_SMALL]?.count ?? 0); i++) this.spawnAway(FOOD_SMALL, cx, cy, 520);
-    for (let i = 0; i < (types[FOOD]?.count ?? 0); i++) this.spawnAway(FOOD, cx, cy, 900);
+    for (let i = 0; i < (types[FOOD_SMALL]?.count ?? 0); i++) this.spawnAway(FOOD_SMALL, SCENE_CLEAR);
+    for (let i = 0; i < (types[FOOD]?.count ?? 0); i++) this.spawnAway(FOOD, SCENE_CLEAR);
     this.world.flush();
-    this.localId = this.world.createPlayer(t('tut.you'), false, cfg.mass.initial, cx, cy).id;
     this.world.killListeners.push((victim, killer) => this.onKill(victim, killer));
     this.begin();
   }
@@ -200,12 +257,13 @@ export class TutorialScript {
   /** Once per tick, before the world steps: drives the tutorial slimes and checks the task. */
   update(dt: number): void {
     this.driveLeaving();
-    if (this.demoCaught) {
-      this.demoCaught = false;
-      this.endDemo();
+    if (this.phase === 'finished') return;
+    if (this.failed) {
+      this.failed = false;
+      this.startAgain();
     }
     const before = this.local;
-    if (!before || this.phase === 'finished') return;
+    if (!before) return;
 
     if (this.phase === 'info' && this.step === 'absorb' && before.regroupTimer <= 0 && this.timer < INFO_TIME - 2.5) {
       // The bite was too slow to break anything: no regroup to wait for.
@@ -220,19 +278,16 @@ export class TutorialScript {
     }
     if (this.demo) {
       this.demoTime += dt;
-      if (this.phase === 'task' && this.demoTime > DEMO_MAX_TIME) {
-        this.demoTimeouts++;
-        this.rewind();
-      }
+      if (this.phase === 'task' && this.demoTime > DEMO_MAX_TIME) this.demoFailed();
     }
 
-    // A rewind above puts a new slime in the place of the old one.
+    // A new scene above puts a new slime in the place of the old one.
     const p = this.local;
     if (!p) return;
     const cfg = this.world.config;
-    // A slime that has no mass left to boost and no flame cannot do the lesson (the trap lesson has no restart): food comes again.
+    // A slime that has no mass left to boost and no flame cannot do the lesson (in the demo too): food comes again.
     if (this.phase === 'task' && BOOST_STEPS.has(this.step) && !p.boosting && !p.blazing && p.mass <= cfg.mass.min + cfg.boost.minMassToStart) {
-      this.feed(p);
+      this.feed(p, PRACTICE_MASS);
     }
     switch (this.step) {
       case 'move':
@@ -309,25 +364,90 @@ export class TutorialScript {
 
   // ------------------------------------------------------------------ steps
 
-  /** Sets up the lesson; `watch`: the game plays it first (a demo). */
-  private begin(watch = DEMO_STEPS.has(this.step)): void {
-    const p = this.local;
+  /**
+   * Starts the current lesson: its demo first (when it has one). The slime
+   * keeps its mass from the lesson before, within the limits of this lesson.
+   */
+  private begin(): void {
+    const cfg = this.world.config;
+    const old = this.local;
+    const mass = old ? old.mass : cfg.mass.initial;
+    this.startLevel = old ? old.compressionLevel : 0;
+    this.startMass = clamp(mass, lessonMinMass(this.step, cfg), lessonMaxMass(this.step));
+    this.demoRetries = 0;
+    this.startScene(DEMO_STEPS.has(this.step), Math.min(mass, this.startMass));
+  }
+
+  /**
+   * A fresh scene of the current lesson: all of the scene before goes, the
+   * player's slime starts at rest at the start point with `startMass`, and
+   * the lesson objects come. The random numbers start from the seed of the
+   * lesson, so each scene of a lesson (the demo, the player's turn, a new
+   * try) is the same. `mass`: the mass of the new slime before it eats; when
+   * it is lower than `startMass`, food comes and the slime eats the rest.
+   * `watch`: the game plays the lesson (a demo).
+   */
+  private startScene(watch: boolean, mass = this.startMass): void {
     this.rng = new Random(LESSON_SEED + this.stepIndex);
     this.phase = 'task';
     this.target = null;
     this.timer = 0;
     this.boostTime = 0;
-    this.demo = false;
-    if (!p) return;
-    // Before the start of the demo is saved and before the lesson slimes come: the
-    // player's turn starts with the same mass, and Big and Giant get their mass from it.
-    if (BOOST_STEPS.has(this.step)) this.feed(p);
-    this.startMass = p.mass;
-    if (watch) {
-      this.demo = true;
-      this.demoTime = 0;
-      this.demoStart = { x: p.x, y: p.y, mass: p.mass, level: p.compressionLevel, skin: p.skin, color: p.color, time: this.world.time };
+    this.demo = watch;
+    this.demoTime = 0;
+    this.failed = false;
+    this.scenes++;
+    const p = this.clearScene(mass);
+    // Before Big and Giant come: they get their mass from the slime.
+    this.feed(p, this.startMass);
+    this.setUp(p);
+  }
+
+  /**
+   * Removes everything of the scenes before: all slimes, the droplets,
+   * pieces, embers, rocks and fireballs everywhere, and the food around the
+   * start point (the calm food farther out stays). Their mass does not go to
+   * the arena pool, so it does not come back as droplets. Events that the
+   * game did not show yet go too: they belong to the scene before. Then it
+   * makes the player's slime at the start point, at rest, with `mass`.
+   */
+  private clearScene(mass: number): Player {
+    const w = this.world;
+    for (const p of w.players) {
+      p.boostDebt = 0;
+      p.burnDebt = 0;
+      w.discard(p);
     }
+    this.snackId = -1;
+    this.bigId = -1;
+    this.giantId = -1;
+    this.leavingId = -1;
+    const { x, y } = this.start;
+    const clear2 = SCENE_CLEAR * SCENE_CLEAR;
+    for (const e of w.entities) {
+      if (!isNeutral(e)) continue;
+      const food = e.typeIndex === FOOD_SMALL || e.typeIndex === FOOD;
+      if (!food || (e.x - x) ** 2 + (e.y - y) ** 2 < clear2) w.discard(e);
+    }
+    w.fireballs.length = 0;
+    w.arenaMassPool = 0;
+    w.events.length = 0;
+    w.flush();
+    const p = w.createPlayer(t('tut.you'), false, mass, x, y);
+    if (this.look) {
+      p.skin = this.look.skin;
+      p.color = this.look.color;
+    } else {
+      this.look = { skin: p.skin, color: p.color };
+    }
+    p.compressionLevel = Math.max(p.compressionLevel, this.startLevel);
+    refreshPlayerDerived(w, p);
+    this.localId = p.id;
+    return p;
+  }
+
+  /** Places the objects of the current lesson around the player's new slime. */
+  private setUp(p: Player): void {
     switch (this.step) {
       case 'move': {
         const at = this.ahead(p, -0.32, 440);
@@ -354,13 +474,6 @@ export class TutorialScript {
         this.spawnGiant(p);
         break;
       case 'trap': {
-        // Only one Snack (one can be left when the absorb lesson was skipped).
-        const old = this.world.getPlayer(this.snackId);
-        if (old) this.world.removePlayer(old);
-        // Giant of the fire lesson is still near and moves away slowly: on its way it can eat Snack. It goes now.
-        this.shrinkAway(this.world.getPlayer(this.leavingId));
-        this.leavingId = -1;
-        p.ringCooldown = 0;
         const at = this.ahead(p, -0.2, TRAP_DISTANCE);
         this.spawnSnack(p, at);
         this.snackHome = at;
@@ -368,7 +481,6 @@ export class TutorialScript {
         break;
       }
       case 'push': {
-        p.repulseCooldown = 0;
         // Rocks close around the player, so the push is easy to see. They are
         // as heavy as the player: it cannot absorb them before it pushes.
         for (let i = 0; i < 6; i++) {
@@ -377,7 +489,6 @@ export class TutorialScript {
           const rock = this.world.spawnNeutral(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, BIG_ROCK);
           rock.mass = Math.max(rock.mass, p.mass);
           rock.radius = neutralRadius(rock.mass, this.world.config);
-          this.pushRocks.push(rock);
         }
         break;
       }
@@ -399,22 +510,9 @@ export class TutorialScript {
 
   private next(): void {
     if (this.demo) {
-      this.rewind();
+      // The end of the demo: the same scene again, and now the player plays.
+      this.startScene(false);
       return;
-    }
-    if (this.step === 'push') this.removeRocks();
-    if (this.step === 'trap') {
-      // A Snack that lived through the blast goes away.
-      const snack = this.world.getPlayer(this.snackId);
-      if (snack) this.world.removePlayer(snack);
-      this.snackId = -1;
-    }
-    if (this.step === 'fire') {
-      // Giant burns on and moves away. A Big that is still on its way out goes at once.
-      const big = this.world.getPlayer(this.leavingId);
-      if (big) this.world.removePlayer(big);
-      this.leavingId = this.giantId;
-      this.giantId = -1;
     }
     if (this.stepIndex >= this.stepCount - 1) {
       this.finish();
@@ -422,6 +520,33 @@ export class TutorialScript {
     }
     this.stepIndex++;
     this.begin();
+  }
+
+  /** The slime died, or the trap demo hit Snack: the scene starts again. */
+  private startAgain(): void {
+    if (!this.demo) {
+      // Caught: the lesson starts again, with the same mass.
+      this.notices.push(t('tut.caught'));
+      this.startScene(false);
+    } else if (this.phase === 'task') {
+      this.demoFailed();
+    } else {
+      // The demo got to its goal and went wrong after it: the player's turn. No notice.
+      this.demoTimeouts++;
+      this.startScene(false);
+    }
+  }
+
+  /**
+   * A demo did not get to its goal. A new scene starts and the demo plays
+   * again; after `DEMO_RETRIES` new tries the player's turn starts. So a demo
+   * never stops the tutorial.
+   */
+  private demoFailed(): void {
+    this.demoTimeouts++;
+    const again = this.demoRetries < DEMO_RETRIES;
+    if (again) this.demoRetries++;
+    this.startScene(again);
   }
 
   private onKill(victim: Player, killer: Player): void {
@@ -444,127 +569,22 @@ export class TutorialScript {
       const p = this.local;
       if (p && this.step === 'absorb' && this.phase === 'task') this.spawnSnack(p);
       if (p && this.step === 'trap' && this.phase === 'task') {
-        // Hit or eaten before the trap: a new Snack at the same place.
-        this.spawnSnack(p, this.snackHome);
-        // A demo must not make this mistake; it shows no notice.
-        if (this.demo) this.demoTimeouts++;
-        else this.notices.push(t('tut.trap.again'));
+        // Hit or eaten before the trap. A demo must not make this mistake: it starts again.
+        if (this.demo) {
+          this.failed = true;
+        } else {
+          // A new Snack at the same place.
+          this.spawnSnack(p, this.snackHome);
+          this.notices.push(t('tut.trap.again'));
+        }
       }
       return;
     }
-    if (victim.id !== this.localId) return;
-
-    if (this.demo) {
-      // The demo went wrong. No notice: the player's turn starts at once, from the start of the demo.
-      // The new slime joins at the end of this tick; the next update clears the lesson.
-      this.demoTimeouts++;
-      this.restorePlayer();
-      this.demoCaught = true;
-      return;
-    }
-
-    // Caught: start the lesson again a safe distance away, with the same mass.
-    // In a lesson with boost, startMass is at or above the practice floor (begin).
-    const mass = Math.max(this.world.config.mass.initial, this.startMass);
-    const away = Math.atan2(victim.y - killer.y, victim.x - killer.x);
-    const d = killer.gravityRange + killer.radius + 500;
-    const { width, height } = this.world.config.world;
-    const x = clamp(killer.x + Math.cos(away) * d, 300, width - 300);
-    const y = clamp(killer.y + Math.sin(away) * d, 300, height - 300);
-    const p = this.world.createPlayer(t('tut.you'), false, mass, x, y);
-    // Same look as before, so the player knows it is still them.
-    p.skin = victim.skin;
-    p.color = victim.color;
-    p.spawnProtection = this.world.config.spawn.protectionTime;
-    this.localId = p.id;
-    this.notices.push(t('tut.caught'));
-    if (this.step === 'escape') {
-      const big = this.world.getPlayer(this.bigId);
-      if (big) this.world.removePlayer(big);
-      this.bigId = -1;
-      this.spawnBig(p);
-      this.phase = 'task';
-    }
-    if (this.step === 'fire') {
-      const giant = this.world.getPlayer(this.giantId);
-      if (giant) this.world.removePlayer(giant);
-      this.giantId = -1;
-      this.spawnGiant(p);
-      this.phase = 'task';
-    }
+    // The kill comes inside the world step: the next update starts the scene again.
+    if (victim.id === this.localId) this.failed = true;
   }
 
   // ------------------------------------------------------------------ demos
-
-  /**
-   * The end of a demo: the player's slime goes back to where it was (same
-   * mass, at rest), the lesson slimes and objects go, and the lesson starts
-   * again. Now the player plays.
-   */
-  private rewind(): void {
-    this.restorePlayer();
-    this.endDemo();
-  }
-
-  /** Puts a new player slime at the start of the demo, with the same mass, level and look. */
-  private restorePlayer(): void {
-    this.vanish(this.local);
-    const { x, y, mass, level, skin, color } = this.demoStart;
-    const p = this.world.createPlayer(t('tut.you'), false, mass, x, y);
-    p.compressionLevel = level;
-    refreshPlayerDerived(this.world, p);
-    // Same look, so the player knows it is still them.
-    p.skin = skin;
-    p.color = color;
-    this.localId = p.id;
-  }
-
-  /** Clears what the demo made and starts the player's turn. */
-  private endDemo(): void {
-    this.rewinds++;
-    this.removeRocks();
-    for (const id of [this.snackId, this.bigId, this.giantId, this.leavingId]) this.vanish(this.world.getPlayer(id));
-    this.snackId = -1;
-    this.bigId = -1;
-    this.giantId = -1;
-    this.leavingId = -1;
-    // Boost droplets, embers and broken pieces of the demo go too: on its turn the player must not eat that mass.
-    for (const e of this.world.entities) {
-      if (isNeutral(e) && e.typeIndex < 0 && e.bornAt >= this.demoStart.time) this.world.discard(e);
-    }
-    // A fireball of the demo must not blow up in the player's turn.
-    this.world.fireballs.length = 0;
-    this.world.flush();
-    this.begin(false);
-  }
-
-  /**
-   * Removes a slime of the demo at once. Its mass does not go to the arena
-   * pool (World.removePlayer), so it does not come back as food.
-   */
-  private vanish(p: Player | undefined): void {
-    if (!p) return;
-    p.boostDebt = 0;
-    p.burnDebt = 0;
-    this.world.removeEntity(p);
-  }
-
-  /** Like vanish, but on the screen: no absorber, so the renderer shrinks the slime away where it is. */
-  private shrinkAway(p: Player | undefined): void {
-    if (!p) return;
-    this.world.events.push({
-      type: 'absorb',
-      absorberId: -1,
-      preyId: p.id,
-      preyKind: p.kind,
-      mass: p.mass,
-      x: p.x,
-      y: p.y,
-      preyRadius: p.radius,
-      preyColor: p.color,
-    });
-    this.vanish(p);
-  }
 
   /**
    * The demo: the game plays the task with the player's slime, like a player
@@ -577,6 +597,10 @@ export class TutorialScript {
     c.moveY = 0;
     c.boost = false;
     c.repulse = false;
+    if (this.step === 'trap' && this.phase === 'info') {
+      this.watchBlast(p);
+      return;
+    }
     if (this.phase !== 'task' || this.demoTime < DEMO_DELAY) return;
     switch (this.step) {
       case 'eat':
@@ -590,7 +614,7 @@ export class TutorialScript {
       }
       case 'boost': {
         // A circle around the start: the trail of droplets shows the burned mass, and the slime stays in view.
-        const s = this.demoStart;
+        const s = this.start;
         const a = Math.atan2(p.y - s.y, p.x - s.x) + 0.6;
         steer(p, s.x + Math.cos(a) * BOOST_CIRCLE, s.y + Math.sin(a) * BOOST_CIRCLE, true);
         break;
@@ -619,6 +643,34 @@ export class TutorialScript {
       default:
         break;
     }
+  }
+
+  /**
+   * Trap demo, during the countdown: the slime moves away from Snack without
+   * boost and waits `TRAP_WATCH` from it, so it does not eat Snack before the
+   * blast, and the blast stays in view.
+   */
+  private watchBlast(p: Player): void {
+    const snack = this.world.getPlayer(this.snackId);
+    const from = snack ?? this.snackHome;
+    let dx = p.x - from.x;
+    let dy = p.y - from.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1e-6) {
+      dx = 1;
+      dy = 0;
+    } else {
+      dx /= d;
+      dy /= d;
+    }
+    // Toward the point at the watch distance on the line from Snack; slower near it, so the slime stops there.
+    const tx = from.x + dx * TRAP_WATCH - p.x;
+    const ty = from.y + dy * TRAP_WATCH - p.y;
+    const gap = Math.sqrt(tx * tx + ty * ty);
+    if (gap < 1e-6) return;
+    const k = Math.min(1, gap / 150) / gap;
+    p.command.moveX = tx * k;
+    p.command.moveY = ty * k;
   }
 
   /** Goes to the closest object that it can absorb in the marked area. */
@@ -746,7 +798,7 @@ export class TutorialScript {
     this.target = { x: giant.x, y: giant.y, radius: giant.radius * 1.3 };
   }
 
-  /** A Big that gave up moves away and is removed when it is far from the player. */
+  /** A Big that gave up moves away during the "well done" pause and is removed when it is far from the player. */
   private driveLeaving(): void {
     const big = this.world.getPlayer(this.leavingId);
     if (!big) return;
@@ -757,57 +809,45 @@ export class TutorialScript {
     big.command.moveX = dx / d;
     big.command.moveY = dy / d;
     if (d > 1600) {
-      this.world.removePlayer(big);
+      this.vanish(big);
       this.leavingId = -1;
     }
-  }
-
-  /**
-   * After the push lesson the heavy rocks would pull the player around (or
-   * give a big jump in mass when they become food), so they go away.
-   */
-  private removeRocks(): void {
-    for (const rock of this.pushRocks) {
-      if (!rock.alive) continue;
-      // No absorber: the renderer shrinks the rock away where it is.
-      this.world.events.push({
-        type: 'absorb',
-        absorberId: -1,
-        preyId: rock.id,
-        preyKind: rock.kind,
-        mass: rock.mass,
-        x: rock.x,
-        y: rock.y,
-        preyRadius: rock.radius,
-        preyColor: rock.color,
-      });
-      this.world.removeEntity(rock);
-    }
-    this.pushRocks.length = 0;
   }
 
   // ---------------------------------------------------------------- helpers
 
   /**
-   * Brings the player's mass up to the practice floor at once. The mass must
-   * be there when the lesson saves the start of its demo, so it is not real
-   * food that the slime eats in the next ticks: the absorb events of food
-   * pieces around the slime only show it (the pieces fly in, the slime eats
-   * them with the eat sound and grows). The pieces are not in the world.
+   * Removes a slime at once. Its mass does not go to the arena pool
+   * (World.removePlayer), so it does not come back as food.
    */
-  private feed(p: Player): void {
-    const gain = PRACTICE_MASS - p.mass;
+  private vanish(p: Player | undefined): void {
+    if (!p) return;
+    p.boostDebt = 0;
+    p.burnDebt = 0;
+    this.world.removeEntity(p);
+  }
+
+  /**
+   * Brings the player's mass up to `mass` at once. The mass must be there
+   * when the scene starts (Big and Giant get their mass from it), so it is
+   * not real food that the slime eats in the next ticks: the absorb events
+   * of food pieces around the slime only show it (the pieces fly in, the
+   * slime eats them with the eat sound and grows). The pieces are not in the
+   * world.
+   */
+  private feed(p: Player, mass: number): void {
+    const gain = mass - p.mass;
     if (gain <= 0) return;
     const cfg = this.world.config;
-    p.mass = PRACTICE_MASS;
+    p.mass = mass;
     refreshPlayerDerived(this.world, p);
     const food = cfg.neutrals.types[FOOD];
     const pieces = Math.max(1, Math.min(FEED_PIECES, Math.round(gain / (food?.mass ?? 10))));
-    const mass = gain / pieces;
-    const radius = neutralRadius(mass, cfg);
+    const each = gain / pieces;
+    const radius = neutralRadius(each, cfg);
     const colors = food?.palette ?? [food?.color ?? 0xffffff];
     for (let i = 0; i < pieces; i++) {
-      // A spiral on and around the slime. No random numbers: the demo and the player's turn must get the same layout.
+      // A spiral on and around the slime. No random numbers: each scene of a lesson must get the same layout.
       const a = i * GOLDEN_ANGLE;
       const d = p.radius * 0.5 + (i / pieces) * (p.radius + 90);
       this.world.events.push({
@@ -815,7 +855,7 @@ export class TutorialScript {
         absorberId: p.id,
         preyId: -1,
         preyKind: Kind.Neutral,
-        mass,
+        mass: each,
         x: p.x + Math.cos(a) * d,
         y: p.y + Math.sin(a) * d,
         preyRadius: radius,
@@ -844,8 +884,10 @@ export class TutorialScript {
     this.world.spawnNeutral(cx + Math.cos(a) * r, cy + Math.sin(a) * r, type);
   }
 
-  private spawnAway(type: number, cx: number, cy: number, clear: number): void {
+  /** A neutral object at a random place that is at least `clear` from the start point. */
+  private spawnAway(type: number, clear: number): void {
     const { width, height } = this.world.config.world;
+    const { x: cx, y: cy } = this.start;
     for (let tries = 0; tries < 8; tries++) {
       const x = this.rng.range(80, width - 80);
       const y = this.rng.range(80, height - 80);

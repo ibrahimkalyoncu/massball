@@ -58,9 +58,20 @@ The **menu** has Resume, the Sound, Music, Vibrate and Controls switches and **L
 
 The first time the game opens, it starts a playable tutorial instead of the start screen. After that, the **How to play** button on the start screen starts it again. It has nine short lessons, each with a card at the top, a ring on the target and an arrow at the screen edge when the target is outside the view.
 
-From the second lesson on, the game first **shows** the lesson: it plays it with your own slime while the card says **Watch** and names what you see (your controls do nothing then). Then a short flash puts everything back (your slime at the same place with the same mass, a new Snack, Big or Giant, the demo droplets gone), and the card says **Your turn**. The eat and boost lessons show your mass and its change on the card; the boost lesson also shows your speed (about ×1.6 with boost).
+From the second lesson on, the game first **shows** the lesson: it plays it with your own slime while the card says **Watch** and names what you see (your controls do nothing then). Then the card says **Your turn** and you do the same. The eat and boost lessons show your mass and its change on the card; the boost lesson also shows your speed (about ×1.6 with boost).
 
-The lessons with boost (4 to 7) start with at least 250 mass (`PRACTICE_MASS` in `TutorialScript`), enough for about 5.7 s of boost. If you burned more in the lessons before, food comes to your slime and it eats it before the demo, so the demo and your turn can boost and catch fire. If your slime has no mass left to boost during such a lesson, food comes again. Giant of the fire lesson goes when the fire bomb lesson starts, so it cannot eat Snack.
+**Every scene starts fresh**: each lesson, its demo, your turn, a new try of a demo, and a new try after Big or Giant caught you. A short flash marks the cut. Your slime starts at rest in the middle of the world (`start` in `TutorialScript`, with room on all sides), with the same color, no flame, no boost strain and no cooldowns, and the camera jumps to it. All of the scene before goes: Snack, Big, Giant, droplets, pieces, embers, rocks, fireballs, and the food within 1,000 of the middle (`SCENE_CLEAR`; the calm food farther out stays). That mass does not come back as droplets. Each lesson starts its random numbers from the same seed, so the demo and your turn start from the same scene.
+
+Your slime keeps its mass from the lesson before (the eat and absorb lessons show the growth), but each lesson needs a minimum (`lessonMinMass`). A lighter slime eats the rest when the scene starts: food flies in, with the eat effect and sound.
+
+| Lesson | Start mass | Why |
+| --- | --- | --- |
+| Move, eat, push, compress | no minimum (100) | The compress demo gets from 100 to 400 in about 2.7 s. |
+| Absorb | at least 150 | Snack has 100, and you need 1.3× its mass; the rest lets Snack eat some food and stay food. |
+| Boost, run, catch fire, fire bomb | at least 250 (`PRACTICE_MASS`) | About 5.7 s of boost; the longest demo (fire bomb) uses about 2.5 s. |
+| Catch fire, fire bomb | at most 1,000 (`FIRE_MAX_MASS`) | Giant has at most 1,550 mass: a heavier slime could absorb Giant, and its pull moves Snack too much. |
+
+If your slime has no mass left to boost during a lesson with boost, food comes again, in a demo too. A demo that does not get to its goal (no goal in 14 s, the slime was caught, or it hit Snack in the fire bomb lesson) starts again once from a fresh scene; after a second miss your turn starts, so a demo never stops the tutorial. In the fire bomb demo the slime moves away from Snack without boost when the loop closes, so the blast breaks Snack in view. Demo times in the tests (goal / until your turn): eat 2.2 / 3.6 s, absorb 2.7 / 4.1 s, boost 3.2 / 4.6 s, run 2.0 / 3.4 s, catch fire 2.3 / 3.7 s, fire bomb 3.8 / 9.0 s, push 1.2 / 2.6 s, compress 2.3 / 3.7 s. Each demo also gets to its goal when the tutorial jumps to it with a 100-mass slime.
 
 1. **Move** to a ring (no demo).
 2. **Eat** food until you are 50 mass heavier. Your gravity pulls the food in.
@@ -72,7 +83,7 @@ The lessons with boost (4 to 7) start with at least 250 mass (`PRACTICE_MASS` in
 8. **Push** away the heavy rocks around you.
 9. **Compress**: grow to 400 mass.
 
-The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. Two things differ: it shows the gravity rings of all players (the run lesson points at Big's red ring), and neutral objects need the absorption ratio (the rocks of the push lesson must not be food). The lessons are placed toward the middle of the world, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
+The tutorial runs in its own calm world (no bots, no decay) with the same rules and size as the arena; the arena waits meanwhile. Two things differ: it shows the gravity rings of all players (the run lesson points at Big's red ring), and neutral objects need the absorption ratio (the rocks of the push lesson must not be food). Each scene starts in the middle of the world and the lessons lead toward the open side, so you do not end up at a wall. **Skip** ends it at any time. The game remembers that you saw it (`massball.tutorial` in local storage).
 
 ## How the game works
 

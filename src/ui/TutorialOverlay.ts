@@ -98,8 +98,9 @@ const SPEED_SMOOTH = 0.15;
 /**
  * The tutorial on screen: a card with the current lesson at the top, a ring
  * on the target in the arena, an arrow at the screen edge when the target is
- * outside the view, and a final panel. In a demo the card says "Watch"; then
- * a short flash shows the jump back, and the card says "Your turn". It only
+ * outside the view, and a final panel. In a demo the card says "Watch", then
+ * "Your turn". Each new scene (a lesson, its demo, the player's turn, a new
+ * try) starts with a short flash, so the jump reads as a new scene. It only
  * reads the script.
  */
 export class TutorialOverlay {
@@ -127,8 +128,8 @@ export class TutorialOverlay {
   private speedFactor = 0;
   /** performance.now() at the last update (0: none yet). */
   private lastFrame = 0;
-  /** The script's rewinds at the last frame (-1: not known yet, no flash). */
-  private rewinds = -1;
+  /** The script's scene count at the last frame (-1: not known yet, no flash). */
+  private scenes = -1;
   private hinted: HTMLElement | null = null;
   private onSkip: (() => void) | null = null;
   private onDone: (() => void) | null = null;
@@ -192,7 +193,7 @@ export class TutorialOverlay {
 
   show(): void {
     this.shown = '';
-    this.rewinds = -1;
+    this.scenes = -1;
     this.root.classList.remove('hidden');
   }
 
@@ -206,8 +207,8 @@ export class TutorialOverlay {
     const dt = this.lastFrame > 0 ? Math.min(0.1, (now - this.lastFrame) / 1000) : 0;
     this.lastFrame = now;
     const finished = script.phase === 'finished';
-    if (this.rewinds >= 0 && script.rewinds !== this.rewinds) this.playFlash();
-    this.rewinds = script.rewinds;
+    if (this.scenes >= 0 && script.scenes !== this.scenes) this.playFlash();
+    this.scenes = script.scenes;
     const key = `${script.stepIndex}:${script.phase}:${script.demo}`;
     if (key !== this.shown) {
       this.shown = key;
@@ -281,7 +282,7 @@ export class TutorialOverlay {
     if (shown[2] !== speed) this.speedEl.textContent = shown[2] = speed;
   }
 
-  /** A short flash over the screen: the jump back after a demo reads as a rewind. */
+  /** A short flash over the screen: the jump to a new scene reads as a cut. */
   private playFlash(): void {
     this.flash.classList.remove('on');
     // Restart the animation.
