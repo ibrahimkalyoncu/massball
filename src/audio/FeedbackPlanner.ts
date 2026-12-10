@@ -111,11 +111,12 @@ export class FeedbackPlanner {
     for (const e of events) {
       switch (e.type) {
         case 'absorb': {
+          // absorberId -1: nothing ate it, the tutorial only takes the object or slime away (no gulp).
           if (e.absorberId === id && id >= 0) {
             if (e.preyKind === Kind.Player) this.mine('gulp', 1, jitter(1));
             else if (e.mass >= local.mass * BIG_BITE) this.mine('bigEat', 0.8, jitter(1));
             else this.eat(time);
-          } else if (e.preyKind === Kind.Player && e.preyId !== id && local.visible(e.x, e.y, e.preyRadius)) {
+          } else if (e.preyKind === Kind.Player && e.absorberId >= 0 && e.preyId !== id && local.visible(e.x, e.y, e.preyRadius)) {
             this.other('gulp', jitter(0.85));
           }
           break;

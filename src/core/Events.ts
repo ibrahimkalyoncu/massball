@@ -12,8 +12,9 @@ export type KillCause = 'absorbed' | 'crashed' | 'time';
 export type GameEvent =
   | {
       type: 'absorb';
-      /** -1: nothing absorbed it, the object only went away (the tutorial clears its rocks). */
+      /** -1: nothing absorbed it, the object only went away (the tutorial clears its rocks and a Giant that leaves). */
       absorberId: number;
+      /** -1: food that was not in the world (the tutorial shows the food that a slime gets). */
       preyId: number;
       preyKind: Kind;
       mass: number;

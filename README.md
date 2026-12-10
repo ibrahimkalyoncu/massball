@@ -60,6 +60,8 @@ The first time the game opens, it starts a playable tutorial instead of the star
 
 From the second lesson on, the game first **shows** the lesson: it plays it with your own slime while the card says **Watch** and names what you see (your controls do nothing then). Then a short flash puts everything back (your slime at the same place with the same mass, a new Snack, Big or Giant, the demo droplets gone), and the card says **Your turn**. The eat and boost lessons show your mass and its change on the card; the boost lesson also shows your speed (about ×1.6 with boost).
 
+The lessons with boost (4 to 7) start with at least 250 mass (`PRACTICE_MASS` in `TutorialScript`), enough for about 5.7 s of boost. If you burned more in the lessons before, food comes to your slime and it eats it before the demo, so the demo and your turn can boost and catch fire. If your slime has no mass left to boost during such a lesson, food comes again. Giant of the fire lesson goes when the fire bomb lesson starts, so it cannot eat Snack.
+
 1. **Move** to a ring (no demo).
 2. **Eat** food until you are 50 mass heavier. Your gravity pulls the food in.
 3. **Absorb** Snack, a lighter slime that runs away slowly. (With the shatter rule on, the card then explains it while your pieces come back.)

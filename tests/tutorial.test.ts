@@ -4,7 +4,7 @@ import { Kind } from '../src/entities/Entity';
 import { isNeutral } from '../src/entities/Particle';
 import type { Player } from '../src/entities/Player';
 import { gravityRange } from '../src/physics/MassModel';
-import { TutorialScript, tutorialConfig, type TutorialStep } from '../src/tutorial/TutorialScript';
+import { PRACTICE_MASS, TutorialScript, tutorialConfig, type TutorialStep } from '../src/tutorial/TutorialScript';
 
 /** A tutorial with the real rules; `levels` turns the compression levels (and the compress lesson) on. */
 function newScript(levels = false): TutorialScript {
@@ -242,6 +242,142 @@ describe('tutorial', () => {
     }
     // The lessons lead toward the open middle: the player does not end up at a wall.
     expect(minWallGap).toBeGreaterThan(800);
+  });
+
+  it.each([false, true])('gives the lessons with boost enough mass when a greedy player burns all of it (levels on: %s)', (levels) => {
+    const s = newScript(levels);
+    const cfg = s.world.config;
+    const starts: Partial<Record<TutorialStep, number>> = {};
+    const fired = new Set<TutorialStep>();
+    let home: { x: number; y: number } | null = null;
+    /**
+     * A greedy player holds boost all the time: in the task, in the trap
+     * countdown and in the "well done" pause (there it flies a circle). As
+     * seen on a phone, it holds boost even longer than the pause: when the
+     * next lesson starts, nothing is left above the minimum mass.
+     */
+    const greedy =
+      (task: (p: Player) => void) =>
+      (p: Player): void => {
+        if (s.phase === 'task') {
+          home = null;
+          task(p);
+        } else {
+          home ??= { x: p.x, y: p.y };
+          const a = Math.atan2(p.y - home.y, p.x - home.x) + 0.6;
+          steer(p, home.x + Math.cos(a) * 300, home.y + Math.sin(a) * 300);
+        }
+        p.command.boost = true;
+        if (s.phase === 'success') p.mass = cfg.mass.min;
+        if (p.blazing) fired.add(s.step);
+      };
+    const lesson = (brain: (p: Player) => void, seconds: number): void => {
+      const step = s.step;
+      starts[step] = s.local?.mass ?? 0;
+      const run = watchDemo(s);
+      expect(run.goal, step).toBeGreaterThan(0);
+      // The player's turn starts with the mass of the demo start.
+      expect(s.local?.mass, step).toBe(starts[step]);
+      play(s, brain, seconds);
+    };
+    play(s, (p) => s.target && steer(p, s.target.x, s.target.y), 10);
+    lesson((p) => eatNearest(s, p), 30);
+    lesson((p) => {
+      const snack = playerNamed(s, 'Snack');
+      if (snack) steer(p, snack.x, snack.y);
+      else stop(p);
+    }, 40);
+    expect(s.step).toBe('boost');
+
+    const center = { x: s.local?.x ?? 0, y: s.local?.y ?? 0 };
+    lesson(
+      greedy((p) => {
+        const a = Math.atan2(p.y - center.y, p.x - center.x) + 0.6;
+        steer(p, center.x + Math.cos(a) * 300, center.y + Math.sin(a) * 300);
+      }),
+      10,
+    );
+    expect(s.step).toBe('escape');
+    lesson(
+      greedy((p) => {
+        const big = playerNamed(s, 'Big');
+        if (big) steer(p, 2 * p.x - big.x, 2 * p.y - big.y);
+      }),
+      20,
+    );
+    expect(s.step).toBe('fire');
+    lesson(
+      greedy((p) => {
+        const giant = playerNamed(s, 'Giant');
+        if (giant) steer(p, giant.x, giant.y);
+      }),
+      15,
+    );
+    expect(s.step).toBe('trap');
+    // Giant does not stay near the place of Snack: it could eat Snack in the demo.
+    expect(playerNamed(s, 'Giant')).toBeUndefined();
+    lesson(
+      greedy((p) => circleTarget(s, p, s.target?.radius ?? 0)),
+      30,
+    );
+    expect(s.step).toBe('push');
+    lesson((p) => {
+      stop(p);
+      p.command.repulse = true;
+    }, 10);
+    if (levels) lesson((p) => eatNearest(s, p), 60);
+    expect(s.phase).toBe('finished');
+
+    // Every demo got to its goal, also after the greedy turns.
+    expect(s.demoTimeouts).toBe(0);
+    // The lessons with boost start with the practice mass at least; the others get no food.
+    expect(starts.boost).toBeGreaterThanOrEqual(PRACTICE_MASS);
+    for (const step of ['escape', 'fire', 'trap'] as const) expect(starts[step], step).toBe(PRACTICE_MASS);
+    expect(starts.push).toBe(cfg.mass.min);
+    // On its own turn the greedy player caught fire in the fire and trap lessons.
+    expect(fired.has('fire')).toBe(true);
+    expect(fired.has('trap')).toBe(true);
+  });
+
+  it('feeds a light slime to the practice mass before the demo starts and before Big comes', () => {
+    const s = newScript();
+    const cfg = s.world.config;
+    skipTo(s, 'boost');
+    const p = s.local;
+    expect(p).toBeDefined();
+    if (!p) return;
+    p.mass = cfg.mass.min;
+    s.world.drainEvents();
+    (s as unknown as { next(): void }).next();
+    expect(s.step).toBe('escape');
+    expect(s.demo).toBe(true);
+    expect(s.local?.mass).toBe(PRACTICE_MASS);
+    expect(s.startMass).toBe(PRACTICE_MASS);
+    // Big gets its mass from the fed slime.
+    expect(playerNamed(s, 'Big')?.mass).toBe(PRACTICE_MASS * 4);
+    // The slime eats food that comes in from around it: the eat effects carry the mass that it got.
+    let eaten = 0;
+    let pieces = 0;
+    for (const e of s.world.drainEvents()) {
+      if (e.type !== 'absorb' || e.absorberId !== s.localId) continue;
+      expect(e.preyKind).toBe(Kind.Neutral);
+      eaten += e.mass;
+      pieces++;
+    }
+    expect(pieces).toBeGreaterThan(1);
+    expect(eaten).toBeCloseTo(PRACTICE_MASS - cfg.mass.min, 6);
+  });
+
+  it('gives food again when the slime has no mass left to boost in the trap lesson', () => {
+    const s = newScript();
+    skipTo(s, 'trap');
+    const p = s.local;
+    expect(p).toBeDefined();
+    if (!p) return;
+    p.mass = s.world.config.mass.min;
+    tick(s);
+    expect(s.local?.mass).toBeGreaterThanOrEqual(PRACTICE_MASS);
+    expect(s.phase).toBe('task');
   });
 
   it('puts the player back where the demo started, with the same mass and without the demo droplets', () => {

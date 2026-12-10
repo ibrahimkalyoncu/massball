@@ -21,6 +21,27 @@ export type TutorialStep = (typeof TUTORIAL_STEPS)[number];
 export const DEMO_STEPS: ReadonlySet<TutorialStep> = new Set(['eat', 'absorb', 'boost', 'escape', 'fire', 'trap', 'push', 'compress']);
 
 /**
+ * The lessons that need boost. Boost burns mass down to `mass.min`, and at
+ * that mass the slime cannot boost and cannot catch fire. Push and compress
+ * do not need boost.
+ */
+const BOOST_STEPS: ReadonlySet<TutorialStep> = new Set(['boost', 'escape', 'fire', 'trap']);
+
+/**
+ * Practice mass floor: a lesson with boost starts with at least this mass,
+ * and a slime with no mass left to boost in such a lesson gets it again (the
+ * slime eats food that comes to it). From 250 the slime can boost for about
+ * 5.7 s; the longest demo (trap) uses about 2.5 s. After the eat and absorb
+ * lessons a player has about 330, so only a player who burned the mass gets
+ * food. Below `movement.fullSpeedMass` (400): the slime is not slower.
+ */
+export const PRACTICE_MASS = 250;
+/** The most pieces of food that come to the slime when it gets mass. */
+const FEED_PIECES = 16;
+/** Angle between two food pieces of the feed spiral (golden angle). */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+/**
  * In a demo the same phases come, but the game plays (see `demo`).
  * - task: the player has something to do,
  * - info: the task is done and an explanation shows (absorb: wait for the regroup,
@@ -208,6 +229,11 @@ export class TutorialScript {
     // A rewind above puts a new slime in the place of the old one.
     const p = this.local;
     if (!p) return;
+    const cfg = this.world.config;
+    // A slime that has no mass left to boost and no flame cannot do the lesson (the trap lesson has no restart): food comes again.
+    if (this.phase === 'task' && BOOST_STEPS.has(this.step) && !p.boosting && !p.blazing && p.mass <= cfg.mass.min + cfg.boost.minMassToStart) {
+      this.feed(p);
+    }
     switch (this.step) {
       case 'move':
         if (this.phase === 'task' && this.target && dist(p, this.target) < this.target.radius + p.radius * 0.5) this.succeed();
@@ -293,6 +319,9 @@ export class TutorialScript {
     this.boostTime = 0;
     this.demo = false;
     if (!p) return;
+    // Before the start of the demo is saved and before the lesson slimes come: the
+    // player's turn starts with the same mass, and Big and Giant get their mass from it.
+    if (BOOST_STEPS.has(this.step)) this.feed(p);
     this.startMass = p.mass;
     if (watch) {
       this.demo = true;
@@ -328,6 +357,9 @@ export class TutorialScript {
         // Only one Snack (one can be left when the absorb lesson was skipped).
         const old = this.world.getPlayer(this.snackId);
         if (old) this.world.removePlayer(old);
+        // Giant of the fire lesson is still near and moves away slowly: on its way it can eat Snack. It goes now.
+        this.shrinkAway(this.world.getPlayer(this.leavingId));
+        this.leavingId = -1;
         p.ringCooldown = 0;
         const at = this.ahead(p, -0.2, TRAP_DISTANCE);
         this.spawnSnack(p, at);
@@ -432,6 +464,7 @@ export class TutorialScript {
     }
 
     // Caught: start the lesson again a safe distance away, with the same mass.
+    // In a lesson with boost, startMass is at or above the practice floor (begin).
     const mass = Math.max(this.world.config.mass.initial, this.startMass);
     const away = Math.atan2(victim.y - killer.y, victim.x - killer.x);
     const d = killer.gravityRange + killer.radius + 500;
@@ -514,6 +547,23 @@ export class TutorialScript {
     p.boostDebt = 0;
     p.burnDebt = 0;
     this.world.removeEntity(p);
+  }
+
+  /** Like vanish, but on the screen: no absorber, so the renderer shrinks the slime away where it is. */
+  private shrinkAway(p: Player | undefined): void {
+    if (!p) return;
+    this.world.events.push({
+      type: 'absorb',
+      absorberId: -1,
+      preyId: p.id,
+      preyKind: p.kind,
+      mass: p.mass,
+      x: p.x,
+      y: p.y,
+      preyRadius: p.radius,
+      preyColor: p.color,
+    });
+    this.vanish(p);
   }
 
   /**
@@ -737,6 +787,42 @@ export class TutorialScript {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /**
+   * Brings the player's mass up to the practice floor at once. The mass must
+   * be there when the lesson saves the start of its demo, so it is not real
+   * food that the slime eats in the next ticks: the absorb events of food
+   * pieces around the slime only show it (the pieces fly in, the slime eats
+   * them with the eat sound and grows). The pieces are not in the world.
+   */
+  private feed(p: Player): void {
+    const gain = PRACTICE_MASS - p.mass;
+    if (gain <= 0) return;
+    const cfg = this.world.config;
+    p.mass = PRACTICE_MASS;
+    refreshPlayerDerived(this.world, p);
+    const food = cfg.neutrals.types[FOOD];
+    const pieces = Math.max(1, Math.min(FEED_PIECES, Math.round(gain / (food?.mass ?? 10))));
+    const mass = gain / pieces;
+    const radius = neutralRadius(mass, cfg);
+    const colors = food?.palette ?? [food?.color ?? 0xffffff];
+    for (let i = 0; i < pieces; i++) {
+      // A spiral on and around the slime. No random numbers: the demo and the player's turn must get the same layout.
+      const a = i * GOLDEN_ANGLE;
+      const d = p.radius * 0.5 + (i / pieces) * (p.radius + 90);
+      this.world.events.push({
+        type: 'absorb',
+        absorberId: p.id,
+        preyId: -1,
+        preyKind: Kind.Neutral,
+        mass,
+        x: p.x + Math.cos(a) * d,
+        y: p.y + Math.sin(a) * d,
+        preyRadius: radius,
+        preyColor: colors[i % colors.length],
+      });
+    }
+  }
 
   /** Angle from the player toward the middle of the world: the side with the most room. */
   private openAngle(p: Player): number {
