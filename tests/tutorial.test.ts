@@ -37,8 +37,15 @@ function steer(p: Player, x: number, y: number, boost = false): void {
   p.command.boost = boost;
 }
 
+function stop(p: Player): void {
+  p.command.moveX = 0;
+  p.command.moveY = 0;
+  p.command.boost = false;
+}
+
 /** Runs ticks with a simple player brain until the lesson changes (or the time is up). */
 function play(s: TutorialScript, brain: (p: Player) => void, seconds: number): void {
+  expect(s.demo).toBe(false);
   const start: TutorialStep = s.step;
   const startIndex = s.stepIndex;
   const ticks = Math.round(seconds / s.world.dt);
@@ -49,6 +56,53 @@ function play(s: TutorialScript, brain: (p: Player) => void, seconds: number): v
     if (s.stepIndex !== startIndex || s.phase === 'finished') return;
   }
   throw new Error(`lesson ${start} was not done in ${seconds} s (phase ${s.phase})`);
+}
+
+/** What a demo did: seconds to its goal, seconds until the player's turn, and the notices it gave. */
+interface DemoRun {
+  goal: number;
+  total: number;
+  notices: string[];
+}
+
+/**
+ * Ticks through the demo of the current lesson, until the player's turn. The
+ * "player" holds boost and pushes toward a wall all the time: the demo must
+ * not care.
+ */
+function watchDemo(s: TutorialScript, seconds = 30): DemoRun {
+  expect(s.demo).toBe(true);
+  const rewinds = s.rewinds;
+  const step = s.step;
+  const run: DemoRun = { goal: -1, total: -1, notices: [] };
+  const ticks = Math.round(seconds / s.world.dt);
+  for (let i = 1; i <= ticks; i++) {
+    const p = s.local;
+    if (p) {
+      p.command.moveX = -1;
+      p.command.moveY = 0;
+      p.command.boost = true;
+      p.command.repulse = true;
+    }
+    tick(s);
+    run.notices.push(...s.notices);
+    s.notices.length = 0;
+    if (run.goal < 0 && s.phase !== 'task') run.goal = i * s.world.dt;
+    if (s.rewinds !== rewinds) {
+      run.total = i * s.world.dt;
+      expect(s.demo).toBe(false);
+      expect(s.step).toBe(step);
+      expect(s.phase).toBe('task');
+      return run;
+    }
+  }
+  throw new Error(`the demo of ${step} did not end in ${seconds} s (phase ${s.phase})`);
+}
+
+/** Jumps to the player's turn of `step` (the demo is left out). */
+function skipTo(s: TutorialScript, step: TutorialStep): void {
+  const next = (s as unknown as { next(): void }).next.bind(s);
+  while (s.step !== step || s.demo) next();
 }
 
 /** Goes to the closest object it can absorb in the marked area, like a player who follows the marker. */
@@ -74,9 +128,7 @@ function eatNearest(s: TutorialScript, p: Player): void {
 function circleTarget(s: TutorialScript, p: Player, r: number): void {
   const zone = s.target;
   if (!zone || s.phase !== 'task') {
-    p.command.moveX = 0;
-    p.command.moveY = 0;
-    p.command.boost = false;
+    stop(p);
     return;
   }
   const a = Math.atan2(p.y - zone.y, p.x - zone.x) + 0.6;
@@ -92,111 +144,182 @@ describe('tutorial', () => {
     const s = newScript();
     expect(s.step).toBe('move');
     expect(s.phase).toBe('task');
+    expect(s.demo).toBe(false);
     expect(s.target).not.toBeNull();
     expect(s.world.players.map((p) => p.name)).toEqual(['You']);
   });
 
-  it.each([false, true])('can be played from the first lesson to the end with the real rules (levels on: %s)', (levels) => {
+  it.each([false, true])('shows each lesson, then the player can play it, to the end with the real rules (levels on: %s)', (levels) => {
     const s = newScript(levels);
+    const cfg = s.world.config;
+    const demos: Partial<Record<TutorialStep, DemoRun>> = {};
+    const masses: Partial<Record<TutorialStep, number>> = {};
+    const lesson = (brain: (p: Player) => void, seconds: number): void => {
+      const step = s.step;
+      demos[step] = watchDemo(s);
+      play(s, brain, seconds);
+      masses[step] = s.local?.mass ?? 0;
+    };
     minWallGap = Infinity;
     play(s, (p) => s.target && steer(p, s.target.x, s.target.y), 10);
     expect(s.step).toBe('eat');
 
-    play(s, (p) => eatNearest(s, p), 30);
+    lesson((p) => eatNearest(s, p), 30);
     expect(s.step).toBe('absorb');
 
-    play(
-      s,
-      (p) => {
-        const snack = playerNamed(s, 'Snack');
-        if (snack) steer(p, snack.x, snack.y);
-        else {
-          p.command.moveX = 0;
-          p.command.moveY = 0;
-        }
-      },
-      40,
-    );
+    lesson((p) => {
+      const snack = playerNamed(s, 'Snack');
+      if (snack) steer(p, snack.x, snack.y);
+      else stop(p);
+    }, 40);
+    expect(s.step).toBe('boost');
+
+    // Hold boost and fly a circle around the place where the lesson started (the player's turn starts there too).
+    const home = { x: s.local?.x ?? 0, y: s.local?.y ?? 0 };
+    lesson((p) => {
+      if (s.phase !== 'task') return stop(p);
+      const a = Math.atan2(p.y - home.y, p.x - home.x) + 0.6;
+      steer(p, home.x + Math.cos(a) * 300, home.y + Math.sin(a) * 300, true);
+    }, 10);
     expect(s.step).toBe('escape');
     expect(playerNamed(s, 'Big')).toBeDefined();
 
-    play(
-      s,
-      (p) => {
-        const big = playerNamed(s, 'Big');
-        // Boost away until the lesson is done, then stop (like a player).
-        if (big) steer(p, 2 * p.x - big.x, 2 * p.y - big.y, s.phase === 'task');
-        if (s.phase !== 'task') {
-          p.command.moveX = 0;
-          p.command.moveY = 0;
-        }
-      },
-      20,
-    );
+    lesson((p) => {
+      const big = playerNamed(s, 'Big');
+      // Boost away until the lesson is done, then stop (like a player).
+      if (big) steer(p, 2 * p.x - big.x, 2 * p.y - big.y, s.phase === 'task');
+      if (s.phase !== 'task') stop(p);
+    }, 20);
     expect(s.step).toBe('fire');
     expect(playerNamed(s, 'Giant')).toBeDefined();
 
     // Boost straight at Giant: the player catches fire on the way and burns it.
-    play(
-      s,
-      (p) => {
-        const giant = playerNamed(s, 'Giant');
-        if (giant && s.phase === 'task') steer(p, giant.x, giant.y, true);
-        else {
-          p.command.moveX = 0;
-          p.command.moveY = 0;
-          p.command.boost = false;
-        }
-      },
-      15,
-    );
+    lesson((p) => {
+      const giant = playerNamed(s, 'Giant');
+      if (giant && s.phase === 'task') steer(p, giant.x, giant.y, true);
+      else stop(p);
+    }, 15);
     expect(s.step).toBe('trap');
     expect(playerNamed(s, 'Snack')).toBeDefined();
 
     // Catch fire and fly around Snack: the loop traps it, and the blast breaks it.
     const traps: number[] = [];
     const blasts: number[] = [];
-    play(
-      s,
-      (p) => {
-        circleTarget(s, p, s.target?.radius ?? 0);
-        if (s.phase === 'info' && traps.length === 0) traps.push(s.world.time);
-        if (s.phase === 'success' && blasts.length === 0) blasts.push(s.world.time);
-      },
-      30,
-    );
+    lesson((p) => {
+      circleTarget(s, p, s.target?.radius ?? 0);
+      if (s.phase === 'info' && traps.length === 0) traps.push(s.world.time);
+      if (s.phase === 'success' && blasts.length === 0) blasts.push(s.world.time);
+    }, 30);
     expect(traps.length).toBe(1);
     expect(blasts.length).toBe(1);
     expect(playerNamed(s, 'Snack')).toBeUndefined();
     expect(s.step).toBe('push');
 
-    play(
-      s,
-      (p) => {
-        p.command.moveX = 0;
-        p.command.moveY = 0;
-        p.command.boost = false;
-        p.command.repulse = true;
-      },
-      10,
-    );
+    lesson((p) => {
+      stop(p);
+      p.command.repulse = true;
+    }, 10);
     if (levels) {
       expect(s.step).toBe('compress');
       // The heavy push rocks are gone: they would pull the player around.
       expect(s.world.entities.some((e) => isNeutral(e) && e.typeIndex === 3)).toBe(false);
-      play(s, (p) => eatNearest(s, p), 60);
+      lesson((p) => eatNearest(s, p), 60);
       expect(s.local?.compressionLevel).toBeGreaterThanOrEqual(1);
     }
     expect(s.phase).toBe('finished');
+
+    // Every demo got to its goal soon, and none gave a notice (for example "Caught!").
+    expect(s.demoTimeouts).toBe(0);
+    expect(Object.keys(demos)).toHaveLength(levels ? 8 : 7);
+    for (const [step, run] of Object.entries(demos)) {
+      expect(run.goal, step).toBeGreaterThan(0);
+      expect(run.goal, step).toBeLessThan(6);
+      expect(run.notices, step).toEqual([]);
+    }
+    // After the boost lesson the player still has mass to burn in the fire lessons (with room to spare).
+    for (const before of ['boost', 'escape', 'fire'] as const) {
+      expect(masses[before], before).toBeGreaterThan((cfg.mass.min + cfg.boost.minMassToStart) * 1.5);
+    }
     // The lessons lead toward the open middle: the player does not end up at a wall.
     expect(minWallGap).toBeGreaterThan(800);
   });
 
+  it('puts the player back where the demo started, with the same mass and without the demo droplets', () => {
+    const t = newScript();
+    skipTo(t, 'absorb');
+    // Heavy enough to boost, as after the absorb lesson.
+    const heavy = t.local;
+    if (heavy) heavy.mass = 260;
+    (t as unknown as { next(): void }).next();
+    expect(t.step).toBe('boost');
+    expect(t.demo).toBe(true);
+    const before = t.local;
+    expect(before).toBeDefined();
+    if (!before) return;
+    const start = { x: before.x, y: before.y, mass: before.mass, color: before.color, id: t.localId };
+    const run = watchDemo(t);
+    expect(run.goal).toBeGreaterThan(0);
+    const p = t.local;
+    expect(p).toBeDefined();
+    if (!p) return;
+    // A new slime at the start of the demo, with the same mass and look, at rest.
+    expect(t.localId).not.toBe(start.id);
+    expect(p.x).toBeCloseTo(start.x, 6);
+    expect(p.y).toBeCloseTo(start.y, 6);
+    expect(p.mass).toBe(start.mass);
+    expect(p.color).toBe(start.color);
+    expect(p.boosting).toBe(false);
+    expect(Math.hypot(p.vx, p.vy)).toBe(0);
+    expect(t.startMass).toBe(start.mass);
+    // The demo burned mass into droplets: they are gone.
+    expect(t.world.entities.some((e) => isNeutral(e) && e.ownerId === start.id)).toBe(false);
+    expect(t.world.players.map((x) => x.name)).toEqual(['You']);
+  });
+
+  it('does not let the player input change a demo, and the player plays after it', () => {
+    const s = newScript();
+    skipTo(s, 'eat');
+    (s as unknown as { next(): void }).next();
+    expect(s.step).toBe('absorb');
+    expect(s.demo).toBe(true);
+    const rewinds = s.rewinds;
+    watchDemo(s);
+    expect(s.rewinds).toBe(rewinds + 1);
+    expect(s.demo).toBe(false);
+    // A new Snack waits for the player.
+    expect(playerNamed(s, 'Snack')).toBeDefined();
+    expect(s.world.players).toHaveLength(2);
+  });
+
+  it('starts the player turn when the slime is caught in a demo, with no notice', () => {
+    const s = newScript();
+    skipTo(s, 'boost');
+    (s as unknown as { next(): void }).next();
+    expect(s.step).toBe('escape');
+    expect(s.demo).toBe(true);
+    const start = { x: s.local?.x ?? 0, y: s.local?.y ?? 0, mass: s.local?.mass ?? 0 };
+    const big = playerNamed(s, 'Big');
+    const p = s.local;
+    expect(big && p).toBeTruthy();
+    if (!big || !p) return;
+    p.setPosition(big.x + 1, big.y);
+    for (let i = 0; i < 10 && s.demo; i++) tick(s);
+    expect(s.demo).toBe(false);
+    expect(s.demoTimeouts).toBe(1);
+    expect(s.notices).toEqual([]);
+    expect(s.step).toBe('escape');
+    expect(s.phase).toBe('task');
+    const p2 = s.local;
+    expect(p2?.mass).toBe(start.mass);
+    // At the start of the demo (the food pulled it a little in the last tick).
+    expect(Math.hypot((p2?.x ?? 0) - start.x, (p2?.y ?? 0) - start.y)).toBeLessThan(1);
+    // Only one Big: a new one for the player's turn.
+    expect(s.world.players.filter((x) => x.name === 'Big')).toHaveLength(1);
+  });
+
   it('finishes the compress lesson when the player compressed before it', () => {
     const s = newScript(true);
-    while (s.step !== 'compress') {
-      (s as unknown as { next(): void }).next();
-    }
+    skipTo(s, 'compress');
     const p = s.local;
     expect(p).toBeDefined();
     if (!p) return;
@@ -209,10 +332,7 @@ describe('tutorial', () => {
 
   it('starts the escape lesson again when Big catches the player', () => {
     const s = newScript();
-    // Jump to the escape lesson.
-    while (s.step !== 'escape') {
-      (s as unknown as { next(): void }).next();
-    }
+    skipTo(s, 'escape');
     const big = playerNamed(s, 'Big');
     const p = s.local;
     expect(big && p).toBeTruthy();
@@ -236,9 +356,7 @@ describe('tutorial', () => {
 
   it('starts the fire lesson again when the player hits Giant without fire', () => {
     const s = newScript();
-    while (s.step !== 'fire') {
-      (s as unknown as { next(): void }).next();
-    }
+    skipTo(s, 'fire');
     const giant = playerNamed(s, 'Giant');
     const p = s.local;
     expect(giant && p).toBeTruthy();
@@ -255,19 +373,15 @@ describe('tutorial', () => {
 
   it('leaves out the compress lesson when the levels are off', () => {
     const s = newScript(false);
-    expect(s.stepCount).toBe(7);
-    while (s.step !== 'push') {
-      (s as unknown as { next(): void }).next();
-    }
+    expect(s.stepCount).toBe(8);
+    skipTo(s, 'push');
     (s as unknown as { next(): void }).next();
     expect(s.phase).toBe('finished');
   });
 
   it('gives a new Snack when the player hits it in the trap lesson', () => {
     const s = newScript();
-    while (s.step !== 'trap') {
-      (s as unknown as { next(): void }).next();
-    }
+    skipTo(s, 'trap');
     const snack = playerNamed(s, 'Snack');
     const p = s.local;
     expect(snack && p).toBeTruthy();
@@ -287,9 +401,7 @@ describe('tutorial', () => {
 
   it('gives the player time to read before Big chases', () => {
     const s = newScript();
-    while (s.step !== 'escape') {
-      (s as unknown as { next(): void }).next();
-    }
+    skipTo(s, 'escape');
     const id = s.localId;
     // An idle player is not caught in the first 2 s.
     for (let i = 0; i < Math.round(2 / s.world.dt); i++) tick(s);

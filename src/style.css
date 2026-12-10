@@ -1211,6 +1211,102 @@ select.howto option {
   background: var(--lime);
 }
 
+/* The game plays the lesson first ("Watch"), then the player does it ("Your turn"). */
+.tut-card.demo {
+  border-color: rgba(56, 217, 255, 0.6);
+}
+
+.tut-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--bg-deep);
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.tut-pill.watch {
+  background: var(--cyan);
+  animation: tut-watch 1.2s ease-in-out infinite;
+}
+
+/* A small "play" triangle (a CSS shape: a text triangle can show as an emoji on iOS). */
+.tut-pill.watch::before {
+  content: '';
+  display: inline-block;
+  margin-right: 4px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid currentColor;
+}
+
+.tut-pill.hidden,
+.tut-stats.hidden,
+.tut-stats .hidden {
+  display: none;
+}
+
+@keyframes tut-watch {
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* Live numbers: the mass, its change in this lesson, and the speed. */
+.tut-stats {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--shadow-text);
+}
+
+.tut-delta {
+  color: var(--lime);
+}
+
+.tut-delta.down {
+  color: var(--red);
+}
+
+.tut-delta:empty {
+  display: none;
+}
+
+.tut-speed {
+  color: var(--cyan);
+}
+
+/* A short flash when the demo ends and the player's slime jumps back. */
+.tut-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), rgba(56, 217, 255, 0.5));
+}
+
+.tut-flash.on {
+  animation: tut-flash 0.35s ease-out;
+}
+
+@keyframes tut-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tut-pill.watch {
+    animation: none;
+  }
+}
+
 /* The ring on the target and the arrow at the screen edge. */
 .tut-marker {
   display: none;
