@@ -198,7 +198,8 @@ These are deliberate and configurable in `src/core/GameConfig.ts`:
 ```
 src/
   core/        GameConfig (all balance values), World (simulation + tick order), GameLoop (fixed 30 Hz + interpolation),
-               Game (client wiring, points total), Events, Score (the score of a life), Random (seeded), UrlOptions
+               Game (client wiring, points total), Events, Score (the score of a life), Random (seeded), UrlOptions,
+               Platform, AppUpdate (forced App Store update), LiveUpdate (live updates of the web part in the iOS app)
   physics/     GravitySystem, SpatialHash, CollisionSystem, Integrator, MassModel (shared formulas), Vector2
   entities/    Entity, Player, Particle (neutral objects, droplets, shatter pieces)
   systems/     Movement, Boost, Combat (repulsion), Absorption, Shatter (impact and regroup), Fire (heat, flame, burning),
@@ -219,6 +220,7 @@ src/
   pwa/         registerSW, sw.template.js
 tests/         unit tests
 bench/         benchmark and tuning scripts
+scripts/       generate-icons (`npm run icons`), live-update-bundle (the zip and manifest of the iOS live update)
 server/        Cloudflare Worker and Durable Object of the multiplayer server (wrangler.jsonc)
 ```
 
@@ -295,7 +297,7 @@ What keeps it fast: uniform-grid spatial hash rebuilt with a counting sort, grav
 
 The build is a static site with relative paths: any HTTPS static host works (Cloudflare Pages, Netlify, Vercel, GitHub Pages, or your own server).
 
-This repository deploys itself: `.github/workflows/deploy.yml` runs the tests and the build on every push and pull request, and publishes `dist/` to GitHub Pages from `main` (repository settings: Pages source = GitHub Actions). For another host:
+This repository deploys itself: `.github/workflows/deploy.yml` runs the tests and the build on every push and pull request, and publishes `dist/` to GitHub Pages from `main` (repository settings: Pages source = GitHub Actions), with the live update of the iOS app in `dist/app/` (see "Native apps"). For another host:
 
 1. `npm run build`
 2. Upload the contents of `dist/` to the host, or connect the repository with build command `npm run build` and output folder `dist`.
@@ -318,16 +320,28 @@ In the native apps:
 
 After a change to the web part, run `npm run native:sync` before a local native build. Codemagic runs it itself. `npm run icons` writes the native icons and launch images.
 
-**Forced update (iOS).** The app carries its own copy of the web part, so a push to main does not change it. When the app starts and each time it comes back to the front, `core/AppUpdate.ts` asks the App Store (iTunes lookup, no key) for the version of the live release. When that version is newer than the installed one, a screen covers the game and its button opens the App Store page (`ui/UpdateScreen.ts`). Builds in App Review and TestFlight are never older than the live release, so they are not stopped. Without network or an answer from Apple, the game runs. `?updatescreen` shows the screen in a browser (look test). When the server closes a connection for an old `PROTOCOL_VERSION`, the app says "update the app" instead of "reload the page" and plays solo.
+**Live updates (iOS).** The app carries its own copy of the web part (it plays offline and is what App Review sees), and a push to main also updates the app players, without a new App Store build:
 
-**What needs a new app version.** Server changes (`npm run server:deploy`) reach all players at once. Every change of the web part (game rules on the device, look, UI, tutorial, sound) reaches the app players only with a new app version:
+- Each deploy (`.github/workflows/deploy.yml`) builds the web part, copies it into the iOS project exactly as the app carries it (`npx cap copy ios`), and `scripts/live-update-bundle.mjs` zips it. GitHub Pages then serves the zip and a manifest next to it: https://ibrahimkalyoncu.github.io/massquishy/app/manifest.json, for example `{ "version": "20261211153012-abc1234", "url": "bundle-20261211153012-abc1234.zip", "minNative": 1, "sha256": "…" }`. The version is the UTC time of the commit and its short hash (`vite.config.ts`, also in `version.json` of each build), so a newer commit has a higher version. `minNative` is the native level that the bundle needs. `sha256` lets the app check the download.
+- The app (`core/LiveUpdate.ts`, with the open-source plugin `@capgo/capacitor-updater` in manual mode) reads the manifest with a plain GET: no personal data, no device ID. Nothing goes to Capgo's cloud: in `capacitor.config.ts` the update, channel and statistics addresses are empty and the automatic updates are off. It downloads a bundle only when the version is newer than its own and `minNative` is not above its native level.
+- **When it checks:** at a cold start, before the start screen (the manifest gets 5 s); at the natural breaks (the death screen, the end of a match), at most every 5 minutes; when the app comes back after 30 minutes or more in the background; and when the server closes the connection for an old `PROTOCOL_VERSION`.
+- **When it switches:** at a cold start the app shows "Updating…" and switches when the download takes 10 s or less; else the game starts with the current bundle and the download goes on. A bundle downloaded while the app runs loads at the next safe moment: the player taps Play, Play again or Menu, leaves a game from the pause menu, or ends the tutorial ("Updating…", then the start screen of the new bundle), or the app goes to the background on the start or death screen. Never during a life, the tutorial, or while the player types. For a server with a newer protocol the app switches at once if a compatible bundle exists; only when none exists it says "update the app" and plays solo.
+- **Rollback:** a new bundle must start the game within 10 s (`notifyAppReady` in `main.ts`), else the plugin goes back to the bundle before it. The app then never downloads that version again (`massball.liveUpdate.failed`); the next newer version comes through. After an App Store update the app starts on the bundle inside the new build and goes on from there.
+- Only the iOS app uses it. The web version and the PWA update through their service worker. The Android app can use the same code later (the code checks for iOS today).
 
-1. Increase `MARKETING_VERSION` in `ios/App/App.xcodeproj` (for example 1.0 → 1.1) and push.
-2. Start the Codemagic build (see below). The build goes to TestFlight.
-3. App Store Connect > the app > + (next to "iOS App") > the new version: add the build, write "What's New", then Add for Review and Submit. App Review usually takes 1-2 days.
-4. When Apple releases the version, older apps show the update screen.
+**What still needs a new App Store build.** Every change of native code: a new or updated Capacitor plugin, `Info.plist` or other settings in `ios/`, icons and launch images, the Capacitor version. Then:
 
-Change `PROTOCOL_VERSION` only together with an app release: until they update, older apps can play solo only.
+1. Raise `NATIVE_LEVEL` in `capacitor.config.ts` by 1 (for example 1 → 2) in the same commit as the native change. From this commit on, the manifest says `"minNative": 2`: older apps do not get these bundles (they could not run them) and keep their last compatible bundle.
+2. Increase `MARKETING_VERSION` in `ios/App/App.xcodeproj` (for example 1.0 → 1.1) and push.
+3. Start the Codemagic build (see below). The build goes to TestFlight.
+4. App Store Connect > the app > + (next to "iOS App") > the new version: add the build, write "What's New", then Add for Review and Submit. App Review usually takes 1-2 days.
+5. When Apple releases the version, older apps show the update screen (below).
+
+Raise `NATIVE_LEVEL` only for native changes: each raise stops the live updates of all older apps until they update from the App Store. Changes in `src/`, `public/`, `index.html` and the CSS need no raise. A new `PROTOCOL_VERSION` reaches the iOS app through a live update too.
+
+**Forced update (iOS).** When the app starts and each time it comes back to the front, `core/AppUpdate.ts` asks the App Store (iTunes lookup, no key) for the version of the live release. When that version is newer than the installed one, a screen covers the game and its button opens the App Store page (`ui/UpdateScreen.ts`). Builds in App Review and TestFlight are never older than the live release, so they are not stopped. Without network or an answer from Apple, the game runs. `?updatescreen` shows the screen in a browser (look test).
+
+Server changes (`npm run server:deploy`) reach all players at once.
 
 ### iOS builds (Codemagic, no Mac needed)
 
@@ -368,7 +382,7 @@ How it works:
 
 Local test: `npm run server:dev`, then `npm run dev` and open `http://localhost:5173/?server=http://localhost:8787` (two tabs or two devices; on a phone use the LAN address of the PC).
 
-The server runs at https://massquishy.halil-i-kalyoncu.workers.dev (`DEFAULT_SERVER` in `src/networking/ServerAddress.ts`). It is not deployed by the GitHub workflow: after a change in `server/` or in the simulation, run `npx wrangler login` (once) and `npm run server:deploy`. A change to the messages needs a new `PROTOCOL_VERSION`: old clients then get "A new version is out: reload the page".
+The server runs at https://massquishy.halil-i-kalyoncu.workers.dev (`DEFAULT_SERVER` in `src/networking/ServerAddress.ts`). It is not deployed by the GitHub workflow: after a change in `server/` or in the simulation, run `npx wrangler login` (once) and `npm run server:deploy`. A change to the messages needs a new `PROTOCOL_VERSION`: old clients then get "A new version is out: reload the page", and the iOS app switches to the new bundle (live update). Push first and deploy the server after the GitHub Pages deploy is done: else the iOS app finds no new bundle yet and says "update the app".
 
 Next steps: prediction for the local player (it moves about 130 ms plus the network delay after the input today), more rooms when one gets full, and a smaller encoding if the data use is too high on mobile.
 

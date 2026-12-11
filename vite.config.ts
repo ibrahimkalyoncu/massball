@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -48,10 +49,44 @@ function serviceWorkerPlugin(): Plugin {
   };
 }
 
+/**
+ * The version of this web build, for live updates of the native apps
+ * (src/core/LiveUpdate.ts): the UTC time of the last commit and its short
+ * hash, for example "20261211153012-abc1234". The time makes newer builds
+ * compare higher. BUNDLE_VERSION in the environment overrides it.
+ */
+function bundleVersion(): string {
+  if (process.env.BUNDLE_VERSION) return process.env.BUNDLE_VERSION;
+  try {
+    const [time, hash] = execFileSync('git', ['log', '-1', '--format=%ct %h'], { encoding: 'utf8' }).trim().split(' ');
+    const stamp = new Date(Number(time) * 1000).toISOString().replace(/\D/g, '').slice(0, 14);
+    return `${stamp}-${hash}`;
+  } catch {
+    // No git: a version that every published bundle is newer than.
+    return '0-local';
+  }
+}
+
+/** Writes version.json ({ "version" }) into the build: the deploy reads it for the live update manifest. */
+function bundleVersionPlugin(version: string): Plugin {
+  return {
+    name: 'massquishy-bundle-version',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ version })}\n` });
+    },
+  };
+}
+
+const BUNDLE_VERSION = bundleVersion();
+
 export default defineConfig({
   // Relative base: the build works at a domain root and in a sub-folder.
   base: './',
-  plugins: [serviceWorkerPlugin()],
+  define: {
+    __BUNDLE_VERSION__: JSON.stringify(BUNDLE_VERSION),
+  },
+  plugins: [bundleVersionPlugin(BUNDLE_VERSION), serviceWorkerPlugin()],
   build: {
     target: 'es2022',
     sourcemap: false,

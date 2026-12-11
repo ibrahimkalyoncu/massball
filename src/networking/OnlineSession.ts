@@ -18,7 +18,15 @@ import { RemoteWorld } from './RemoteWorld';
 import { t } from '../ui/i18n';
 
 /** Why a connection failed or ended, in words for the player. */
-export class ConnectionError extends Error {}
+export class ConnectionError extends Error {
+  /** True when the server speaks a newer protocol: the iOS app can first try a live update (core/LiveUpdate). */
+  readonly newVersion: boolean;
+
+  constructor(message: string, newVersion = false) {
+    super(message);
+    this.newVersion = newVersion;
+  }
+}
 
 /** Input goes out at most this often, and at least this often (it keeps the server awake). */
 const MIN_INPUT_INTERVAL = 0.06;
@@ -63,7 +71,8 @@ export class OnlineSession {
   private lastMy = 0;
   private lastButtons = 0;
   private closed = false;
-  onClose: ((reason: string) => void) | null = null;
+  /** The connection ended: `reason` in words for the player; `newVersion` when the server speaks a newer protocol. */
+  onClose: ((reason: string, newVersion: boolean) => void) | null = null;
 
   private constructor(socket: WebSocket, welcome: WelcomeMessage, cfg: GameConfig) {
     this.socket = socket;
@@ -86,10 +95,10 @@ export class OnlineSession {
       let session: OnlineSession | null = null;
       // Messages that arrive before the session exists (none are expected).
       const early: (string | ArrayBuffer)[] = [];
-      const fail = (text: string): void => {
+      const fail = (text: string, newVersion = false): void => {
         clearTimeout(timer);
         socket.close();
-        reject(new ConnectionError(text));
+        reject(new ConnectionError(text, newVersion));
       };
       const timer = setTimeout(() => fail(t('err.noAnswer')), timeoutMs);
       socket.addEventListener('open', () => {
@@ -120,7 +129,8 @@ export class OnlineSession {
           session.handleClose(e.code, e.reason);
           return;
         }
-        fail(e.code === CloseCode.Version ? newVersionText() : e.reason || t('err.unreachable'));
+        if (e.code === CloseCode.Version) fail(newVersionText(), true);
+        else fail(e.reason || t('err.unreachable'));
       });
     });
   }
@@ -204,7 +214,7 @@ export class OnlineSession {
         : code === CloseCode.Full
           ? t('err.full')
           : reason || t('err.lost');
-    this.onClose?.(text);
+    this.onClose?.(text, code === CloseCode.Version);
   }
 }
 

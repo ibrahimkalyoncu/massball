@@ -27,6 +27,7 @@ import { TutorialOverlay } from '../ui/TutorialOverlay';
 import type { GameEvent, KillCause } from './Events';
 import { createConfig, type GameConfig } from './GameConfig';
 import { GameLoop } from './GameLoop';
+import { safeToSwitch, type GameMoment, type LiveUpdater } from './LiveUpdate';
 import { onBackButton } from './Platform';
 import { scoreLife } from './Score';
 import { applyOptions, type GameOptions } from './UrlOptions';
@@ -182,6 +183,8 @@ export class Game {
   private orientationPaused = false;
   /** The pause menu is open. Solo play stops meanwhile; online play goes on. */
   private menuOpen = false;
+  /** Live updates of the web part (iOS app only, core/LiveUpdate). */
+  private updates: LiveUpdater | null = null;
 
   private debug: boolean;
   private fps = 60;
@@ -328,6 +331,36 @@ export class Game {
     this.loop.start();
   }
 
+  /**
+   * iOS app: live updates of the web part. The game looks for a new bundle
+   * at its natural breaks and switches to a downloaded one only at a safe
+   * moment (never during a life or the tutorial, or while the player types).
+   */
+  setLiveUpdates(updates: LiveUpdater): void {
+    this.updates = updates;
+    updates.watch(() => safeToSwitch(this.moment()));
+  }
+
+  /** Where the game is, for live updates. */
+  private moment(): GameMoment {
+    return { state: this.state, typing: document.activeElement instanceof HTMLInputElement };
+  }
+
+  /**
+   * The player goes to a new life or to the start screen: a downloaded live
+   * update loads now ("Updating…", then the start screen of the new bundle).
+   * False when there is none: the caller goes on. When the switch fails,
+   * `retry` runs (the downloaded bundle is gone then, so the caller goes on).
+   */
+  private switchBundle(retry: () => void): boolean {
+    const updates = this.updates;
+    if (!updates?.hasReady) return false;
+    void updates.applyReady().then((switched) => {
+      if (!switched) retry();
+    });
+    return true;
+  }
+
   private readonly profile = (_phase: string, ms: number): void => {
     this.tickSimMs += ms;
   };
@@ -373,6 +406,7 @@ export class Game {
 
   /** "Leave game" in the pause menu: back to the start screen (online: leave the room). */
   private leaveGame(): void {
+    if (this.switchBundle(() => this.leaveGame())) return;
     this.closeMenu();
     if (this.online) {
       this.leaveOnline(null);
@@ -405,6 +439,7 @@ export class Game {
   /** Skip or the end of the tutorial: back to the start screen of the arena. */
   private endTutorial(): void {
     markTutorialSeen();
+    if (this.switchBundle(() => this.endTutorial())) return;
     this.tutorial = null;
     this.tutorialOverlay.hide();
     this.input.reset();
@@ -435,6 +470,7 @@ export class Game {
 
   /** "Menu" on the death screen: back to the start screen (online: leave the room). */
   private toMenu(): void {
+    if (this.switchBundle(() => this.toMenu())) return;
     if (this.online) {
       this.leaveOnline(null);
       return;
@@ -454,6 +490,7 @@ export class Game {
   }
 
   private play(name: string): void {
+    if (this.switchBundle(() => this.play(name))) return;
     if (this.online) {
       this.joinOnline(name);
       return;
@@ -493,6 +530,8 @@ export class Game {
     try {
       session = await OnlineSession.connect(server, this.cfg, this.viewAspect());
     } catch (err) {
+      // A server with a newer protocol: the iOS app switches to a new bundle if there is one (the page reloads).
+      if (err instanceof ConnectionError && err.newVersion && (await this.updates?.updateForServer())) return;
       this.connecting = false;
       this.screens.setBusy(false);
       if (this.state !== 'menu' && this.state !== 'dead') return;
@@ -510,7 +549,18 @@ export class Game {
     }
     this.offlineLevels = this.cfg.compression.enabled;
     this.cfg.compression.enabled = session.levels;
-    session.onClose = (reason) => this.leaveOnline(reason);
+    session.onClose = (reason, newVersion) => {
+      const updates = newVersion ? this.updates : null;
+      if (!updates) {
+        this.leaveOnline(reason);
+        return;
+      }
+      // A server with a newer protocol: the iOS app switches to a new bundle if there is one, else it says why.
+      this.leaveOnline(null);
+      void updates.updateForServer().then((switched) => {
+        if (!switched) this.hud.toast(reason, 2.6, 'bad');
+      });
+    };
     session.remote.onDied = (killerId, info) => this.died(info, killerId);
     this.online = session;
     this.lastAspect = this.viewAspect();
@@ -665,6 +715,8 @@ export class Game {
     this.localId = -1;
     this.input.reset();
     this.setState('dead');
+    // A natural break: the iOS app looks for a new web bundle (at most every 5 minutes).
+    this.updates?.checkAtBreak();
   }
 
   // ------------------------------------------------------------------ loop

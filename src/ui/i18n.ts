@@ -115,10 +115,11 @@ const en = {
   'err.full': 'The online room is full',
   'err.lost': 'Connection lost',
   playingSolo: '{text}. Playing solo',
-  // Forced update of the native app
+  // Forced update of the native app, and the live update of its web part
   'update.title': 'Update needed',
   'update.text': 'A new version of Massquishy is out. Update the app to keep playing.',
   'update.button': 'Update',
+  'update.updating': 'Updating…',
   // Messages in the game
   aPlayer: 'A player',
   aPlayerLower: 'a player',
@@ -307,6 +308,7 @@ const tr: Record<TextKey, string> = {
   'update.title': 'Güncelleme gerekli',
   'update.text': 'Massquishy’nin yeni sürümü çıktı. Oynamaya devam etmek için uygulamayı güncelle.',
   'update.button': 'Güncelle',
+  'update.updating': 'Güncelleniyor…',
   aPlayer: 'Bir oyuncu',
   aPlayerLower: 'bir oyuncu',
   nobody: 'kimse',
@@ -491,6 +493,7 @@ const es: Record<TextKey, string> = {
   'update.title': 'Actualización necesaria',
   'update.text': 'Hay una nueva versión de Massquishy. Actualiza la app para seguir jugando.',
   'update.button': 'Actualizar',
+  'update.updating': 'Actualizando…',
   aPlayer: 'Un jugador',
   aPlayerLower: 'un jugador',
   nobody: 'nadie',

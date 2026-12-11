@@ -1,6 +1,7 @@
 import './style.css';
 import { Game } from './core/Game';
 import { APP_STORE_URL, watchForAppUpdate } from './core/AppUpdate';
+import { LiveUpdater } from './core/LiveUpdate';
 import { fixIosHomeScreenHeight, isNativeApp } from './core/Platform';
 import { readUrlOptions } from './core/UrlOptions';
 import { registerServiceWorker } from './pwa/registerSW';
@@ -44,10 +45,16 @@ async function main(): Promise<void> {
   fixIosHomeScreenHeight();
   const root = document.getElementById('app');
   if (!root) throw new Error('#app is missing');
+  // iOS app: a newer web bundle replaces this one before the start screen (the page reloads).
+  const updates = await LiveUpdater.create(root);
+  if (updates && (await updates.atLaunch())) return;
   const options = readUrlOptions(window.location.search);
   const game = new Game(root, options);
   try {
     await game.init();
+    // This bundle started the game: no rollback to the bundle before it.
+    updates?.confirmStart();
+    if (updates) game.setLiveUpdates(updates);
   } catch (err) {
     console.error(err);
     root.innerHTML = '<div class="fatal">Massquishy could not start: WebGL may be unavailable on this device.</div>';

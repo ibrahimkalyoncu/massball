@@ -1449,6 +1449,31 @@ select.howto option {
   line-height: 1.4;
 }
 
+/* "Updating…" while the iOS app switches to a new web bundle (core/LiveUpdate). */
+.updating-screen {
+  z-index: 21;
+  background: var(--bg);
+}
+
+.updating-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .updating-text {
+    animation: updating-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes updating-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .fatal {
   position: absolute;
   inset: 0;

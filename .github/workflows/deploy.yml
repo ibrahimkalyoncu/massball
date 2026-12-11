@@ -25,6 +25,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # Live updates of the iOS app (src/core/LiveUpdate.ts): the web part
+      # exactly as the app carries it (`cap copy ios`), zipped, and its
+      # manifest, in dist/app/ (served at /massquishy/app/manifest.json).
+      - name: Live update bundle for the iOS app
+        run: |
+          npx cap copy ios
+          node scripts/live-update-bundle.mjs
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:

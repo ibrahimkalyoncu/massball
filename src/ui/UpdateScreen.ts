@@ -20,3 +20,20 @@ export function showUpdateScreen(parent: HTMLElement, storeUrl: string): void {
   if (button) onTap(button, () => window.location.assign(storeUrl));
   parent.append(screen);
 }
+
+/**
+ * "Updating…" over the whole game while the iOS app downloads or switches
+ * to a new web bundle (core/LiveUpdate). The page reloads after it.
+ */
+export function showUpdating(parent: HTMLElement): void {
+  if (parent.querySelector('.updating-screen')) return;
+  const screen = document.createElement('div');
+  screen.className = 'screen updating-screen';
+  screen.setAttribute('role', 'status');
+  screen.innerHTML = `<p class="updating-text">${t('update.updating')}</p>`;
+  parent.append(screen);
+}
+
+export function hideUpdating(parent: HTMLElement): void {
+  parent.querySelector('.updating-screen')?.remove();
+}
